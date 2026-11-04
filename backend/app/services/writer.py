@@ -57,14 +57,8 @@ def _stop_times(stop: PlannedStop) -> set[str]:
     return {stop.arrival_time, stop.departure_time}
 
 
-async def write_why_picked(
-    stop: PlannedStop, shared_vibes: list[str], shared_cuisines: list[str], use_llm: bool | None = None
-) -> str:
-    """Generate a short, factual 'why we picked this' line without inventing facts."""
-    vibe_overlap = [v for v in shared_vibes if v.lower() in [vt.lower() for vt in stop.venue.vibe_tags]]
-    cuisine_overlap = [c for c in shared_cuisines if c.lower() in [ct.lower() for ct in stop.venue.cuisine_tags]]
-
-    prompt = f"""Write ONE warm, plain sentence (max 22 words) on why {stop.venue.name} in {stop.venue.area} suits this couple's {stop.slot.value}.
+def _why_prompt(stop: PlannedStop, vibe_overlap: list[str], cuisine_overlap: list[str]) -> str:
+    return f"""Write ONE warm, plain sentence (max 22 words) on why {stop.venue.name} in {stop.venue.area} suits this couple's {stop.slot.value}.
 Facts you may use:
 - Feel of the place: {', '.join(stop.venue.vibe_tags) or 'not listed'}
 - Food: {', '.join(stop.venue.cuisine_tags) or 'not listed'}
@@ -72,14 +66,9 @@ Facts you may use:
 - Rating: {stop.venue.rating} out of 5
 Rules: no prices, no times, no exclamation marks, no quotes. Do not invent facts."""
 
-    if use_llm is None:
-        use_llm = text_model_enabled()
-    text = await chat(prompt, max_tokens=70) if use_llm else ""
-    cleaned = (text or "").strip().strip('"').replace('"', "")
-    if len(cleaned) > 10 and _facts_ok(cleaned, _stop_numbers(stop), _stop_times(stop)):
-        return cleaned[:200]
 
-    # Template fallback
+def _template_why(stop: PlannedStop, vibe_overlap: list[str], cuisine_overlap: list[str]) -> str:
+    """Template fallback when no model text passes the fact check."""
     reasons = []
     if vibe_overlap:
         reasons.append(f"it has the {', '.join(v.replace('-', ' ') for v in vibe_overlap)} feel you both like")
@@ -88,6 +77,24 @@ Rules: no prices, no times, no exclamation marks, no quotes. Do not invent facts
     if not reasons:
         reasons.append(f"it is one of the best-rated places in {stop.venue.area} ({stop.venue.rating} out of 5)")
     return f"Picked because {' and '.join(reasons)}."
+
+
+async def write_why_picked(
+    stop: PlannedStop, shared_vibes: list[str], shared_cuisines: list[str], use_llm: bool | None = None
+) -> str:
+    """Generate a short, factual 'why we picked this' line without inventing facts."""
+    vibe_overlap = [v for v in shared_vibes if v.lower() in [vt.lower() for vt in stop.venue.vibe_tags]]
+    cuisine_overlap = [c for c in shared_cuisines if c.lower() in [ct.lower() for ct in stop.venue.cuisine_tags]]
+
+    prompt = _why_prompt(stop, vibe_overlap, cuisine_overlap)
+    if use_llm is None:
+        use_llm = text_model_enabled()
+    text = await chat(prompt, max_tokens=70) if use_llm else ""
+    cleaned = (text or "").strip().strip('"').replace('"', "")
+    if len(cleaned) > 10 and _facts_ok(cleaned, _stop_numbers(stop), _stop_times(stop)):
+        return cleaned[:200]
+
+    return _template_why(stop, vibe_overlap, cuisine_overlap)
 
 
 async def write_itinerary(plan: DatePlan, use_llm: bool | None = None) -> str:

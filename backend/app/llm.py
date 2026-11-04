@@ -42,12 +42,69 @@ _last_ollama_fail: float = 0.0
 _last_openai_fail: float = 0.0
 
 
+_FALLBACK = object()  # returned by the backend helpers when the next option should be tried
+
+
+async def _chat_cloud(prompt: str, system: str, m: str, max_tokens: Optional[int]):
+    """One call to the OpenAI-compatible endpoint, or _FALLBACK."""
+    global _last_openai_fail
+    headers = {"Authorization": f"Bearer {OPENAI_API_KEY}"} if OPENAI_API_KEY else {}
+    messages = []
+    if system:
+        messages.append({"role": "system", "content": system})
+    messages.append({"role": "user", "content": prompt})
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            r = await client.post(
+                f"{OPENAI_BASE_URL}/chat/completions",
+                headers=headers,
+                json={"model": m, "messages": messages, "temperature": 0.4, **({"max_tokens": max_tokens} if max_tokens else {})},
+            )
+            if r.status_code == 200:
+                data = r.json()
+                return data["choices"][0]["message"]["content"]
+    except Exception as e:
+        _last_openai_fail = time.time()
+        logger.warning(f"Hosted LLM endpoint error: {e}. Falling back.")
+    return _FALLBACK
+
+
+async def _chat_ollama(prompt: str, system: str, m: str, max_tokens: Optional[int]):
+    """One call to local Ollama, or _FALLBACK."""
+    global _last_ollama_fail
+    payload = {
+        "model": m,
+        "messages": [
+            *([{"role": "system", "content": system}] if system else []),
+            {"role": "user", "content": prompt},
+        ],
+        "stream": False,
+        "keep_alive": KEEP_ALIVE,
+        "options": {"temperature": 0.3, **({"num_predict": max_tokens} if max_tokens else {})},
+    }
+
+    try:
+        timeout = httpx.Timeout(LLM_TIMEOUT_S, connect=2.0)
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            r = await client.post(f"{OLLAMA_BASE_URL}/api/chat", json=payload)
+            if r.status_code == 200:
+                return r.json()["message"]["content"]
+            logger.warning(f"Ollama returned {r.status_code}: {r.text[:200]}")
+    except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+        # Only a server that cannot be reached is put on cooldown; a slow reply is not.
+        _last_ollama_fail = time.time()
+        logger.info(f"Ollama endpoint at {OLLAMA_BASE_URL} not reachable: {e}. Using template fallback.")
+    except Exception as e:
+        logger.warning(f"Ollama call failed: {e!r}. Using template fallback for this call.")
+    return _FALLBACK
+
+
 async def chat(prompt: str, system: str = "", model: Optional[str] = None, max_tokens: Optional[int] = None) -> str:
     """
     Send prompt to configured open-weight model endpoint.
     Falls back gracefully if endpoint is unreachable.
     """
-    global _last_ollama_fail, _last_openai_fail
     backend = text_model()
     if backend == "none":
         return ""
@@ -56,52 +113,15 @@ async def chat(prompt: str, system: str = "", model: Optional[str] = None, max_t
 
     # 1. Cloud: an OpenAI-compatible endpoint, if configured and not in cooldown
     if backend == "cloud" and OPENAI_BASE_URL and (now - _last_openai_fail > 30.0):
-        headers = {"Authorization": f"Bearer {OPENAI_API_KEY}"} if OPENAI_API_KEY else {}
-        messages = []
-        if system:
-            messages.append({"role": "system", "content": system})
-        messages.append({"role": "user", "content": prompt})
-
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                r = await client.post(
-                    f"{OPENAI_BASE_URL}/chat/completions",
-                    headers=headers,
-                    json={"model": m, "messages": messages, "temperature": 0.4, **({"max_tokens": max_tokens} if max_tokens else {})},
-                )
-                if r.status_code == 200:
-                    data = r.json()
-                    return data["choices"][0]["message"]["content"]
-        except Exception as e:
-            _last_openai_fail = time.time()
-            logger.warning(f"Hosted LLM endpoint error: {e}. Falling back.")
+        text = await _chat_cloud(prompt, system, m, max_tokens)
+        if text is not _FALLBACK:
+            return text
 
     # 2. Local Ollama, if not in cooldown
     if backend == "ollama" and now - _last_ollama_fail > 30.0:
-        payload = {
-            "model": m,
-            "messages": [
-                *([{"role": "system", "content": system}] if system else []),
-                {"role": "user", "content": prompt},
-            ],
-            "stream": False,
-            "keep_alive": KEEP_ALIVE,
-            "options": {"temperature": 0.3, **({"num_predict": max_tokens} if max_tokens else {})},
-        }
-
-        try:
-            timeout = httpx.Timeout(LLM_TIMEOUT_S, connect=2.0)
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                r = await client.post(f"{OLLAMA_BASE_URL}/api/chat", json=payload)
-                if r.status_code == 200:
-                    return r.json()["message"]["content"]
-                logger.warning(f"Ollama returned {r.status_code}: {r.text[:200]}")
-        except (httpx.ConnectError, httpx.ConnectTimeout) as e:
-            # Only a server that cannot be reached is put on cooldown; a slow reply is not.
-            _last_ollama_fail = time.time()
-            logger.info(f"Ollama endpoint at {OLLAMA_BASE_URL} not reachable: {e}. Using template fallback.")
-        except Exception as e:
-            logger.warning(f"Ollama call failed: {e!r}. Using template fallback for this call.")
+        text = await _chat_ollama(prompt, system, m, max_tokens)
+        if text is not _FALLBACK:
+            return text
 
     # 3. Graceful fallback
     return ""

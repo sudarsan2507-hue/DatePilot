@@ -103,33 +103,17 @@ def _extract_text_from_instagram_zip(data: bytes) -> str:
     return "\n".join(texts[:3000])
 
 
-def _extract_heuristic_taste(text: str) -> TasteCard:
-    """
-    Deterministic fallback extractor when LLM is unreachable.
-    Scans for cuisine, vibe, and activity signals with frequency confidence scoring.
-    """
-    lower = text.lower()
+def _detect_known(lower: str, known, score: float, confidence: dict[str, float]) -> list[str]:
+    """Known tags mentioned in the text (with or without hyphens), each given a confidence."""
+    found: list[str] = []
+    for tag in known:
+        if tag in lower or tag.replace("-", " ") in lower:
+            found.append(tag)
+            confidence[tag] = score
+    return found
 
-    detected_cuisines: list[str] = []
-    confidence: dict[str, float] = {}
 
-    for c in KNOWN_CUISINES:
-        if c in lower or c.replace("-", " ") in lower:
-            detected_cuisines.append(c)
-            confidence[c] = 0.85
-
-    detected_vibes: list[str] = []
-    for v in KNOWN_VIBES:
-        if v in lower or v.replace("-", " ") in lower:
-            detected_vibes.append(v)
-            confidence[v] = 0.8
-
-    detected_activities: list[str] = []
-    for a in KNOWN_ACTIVITIES:
-        if a in lower or a.replace("-", " ") in lower:
-            detected_activities.append(a)
-            confidence[a] = 0.75
-
+def _detect_dietary(lower: str, confidence: dict[str, float]) -> list[str]:
     dietary: list[str] = []
     if "vegetarian" in lower or "pure veg" in lower:
         dietary.append("vegetarian")
@@ -137,17 +121,32 @@ def _extract_heuristic_taste(text: str) -> TasteCard:
     if "vegan" in lower:
         dietary.append("vegan")
         confidence["vegan"] = 0.9
+    return dietary
 
-    # Default baseline if social data was sparse
-    if not detected_cuisines:
-        detected_cuisines = ["cafe", "continental", "south-indian"]
-        confidence["cafe"] = 0.7
-    if not detected_vibes:
-        detected_vibes = ["romantic", "quiet", "aesthetic"]
-        confidence["romantic"] = 0.75
-    if not detected_activities:
-        detected_activities = ["sunset-walk", "board-games"]
-        confidence["sunset-walk"] = 0.7
+
+def _with_default(found: list[str], default: list[str], key: str, score: float, confidence: dict[str, float]) -> list[str]:
+    """Default baseline if social data was sparse."""
+    if found:
+        return found
+    confidence[key] = score
+    return default
+
+
+def _extract_heuristic_taste(text: str) -> TasteCard:
+    """
+    Deterministic fallback extractor when LLM is unreachable.
+    Scans for cuisine, vibe, and activity signals with frequency confidence scoring.
+    """
+    lower = text.lower()
+    confidence: dict[str, float] = {}
+    detected_cuisines = _detect_known(lower, KNOWN_CUISINES, 0.85, confidence)
+    detected_vibes = _detect_known(lower, KNOWN_VIBES, 0.8, confidence)
+    detected_activities = _detect_known(lower, KNOWN_ACTIVITIES, 0.75, confidence)
+    dietary = _detect_dietary(lower, confidence)
+
+    detected_cuisines = _with_default(detected_cuisines, ["cafe", "continental", "south-indian"], "cafe", 0.7, confidence)
+    detected_vibes = _with_default(detected_vibes, ["romantic", "quiet", "aesthetic"], "romantic", 0.75, confidence)
+    detected_activities = _with_default(detected_activities, ["sunset-walk", "board-games"], "sunset-walk", 0.7, confidence)
 
     return TasteCard(
         cuisines=detected_cuisines[:6],
