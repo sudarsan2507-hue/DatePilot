@@ -205,6 +205,43 @@ def score_venue(venue: Venue, constraints: dict, slot: SlotType) -> float:
     return score
 
 
+def _replacement_start(session: SessionDB, plan: DatePlan, stop_index: int, base_date: datetime):
+    """Where and when the re-solve starts: after the previous stop, or at the date's start."""
+    if stop_index > 0:
+        previous = plan.stops[stop_index - 1]
+        current_time = datetime.combine(base_date.date(), datetime.strptime(previous.departure_time, "%H:%M").time())
+        return current_time, (previous.venue.lat, previous.venue.lng)
+    current_time = datetime.combine(base_date.date(), datetime.strptime(session.time_start, "%H:%M").time())
+    return current_time, start_coordinates(session.city, session.start_area)
+
+
+def _reschedule_stop(stop: PlannedStop, venue: Venue, previous_coords, current_time: datetime,
+                     day_name: str, session_end: datetime, max_travel_min: int) -> datetime | None:
+    """Fit venue into stop after previous_coords/current_time. Returns departure, or None if infeasible."""
+    leg = int(round(travel_minutes(previous_coords[0], previous_coords[1], venue.lat, venue.lng)))
+    if leg > max_travel_min:
+        return None
+    earliest_arrival = current_time + timedelta(minutes=leg)
+    duration = venue.typical_duration_min or DEFAULT_DURATIONS.get(stop.slot, 60)
+    visit = next_open_visit(venue, day_name, earliest_arrival, duration, stop.slot)
+    if not visit:
+        return None
+    arrival, departure = visit
+    if departure > session_end:
+        return None
+
+    stop.venue = venue
+    stop.cost = venue.avg_cost_for_two
+    stop.arrival_time = arrival.strftime("%H:%M")
+    stop.departure_time = departure.strftime("%H:%M")
+    stop.travel_from_prev_min = leg
+    stop.distance_from_prev_km = round(
+        haversine_km(previous_coords[0], previous_coords[1], venue.lat, venue.lng) * ROAD_FACTOR,
+        1,
+    )
+    return departure
+
+
 def apply_venue_replacement(
     session: SessionDB,
     plan: DatePlan,
@@ -229,38 +266,16 @@ def apply_venue_replacement(
     base_date = datetime.strptime(session.date, "%Y-%m-%d")
     day_name = base_date.strftime("%A").lower()
     session_end = datetime.combine(base_date.date(), datetime.strptime(session.time_end, "%H:%M").time())
-    if stop_index > 0:
-        previous = result.stops[stop_index - 1]
-        current_time = datetime.combine(base_date.date(), datetime.strptime(previous.departure_time, "%H:%M").time())
-        previous_coords = (previous.venue.lat, previous.venue.lng)
-    else:
-        current_time = datetime.combine(base_date.date(), datetime.strptime(session.time_start, "%H:%M").time())
-        previous_coords = start_coordinates(session.city, session.start_area)
+    current_time, previous_coords = _replacement_start(session, result, stop_index, base_date)
 
     for index in range(stop_index, len(result.stops)):
         stop = result.stops[index]
         venue = replacement if index == stop_index else stop.venue
-        leg = int(round(travel_minutes(previous_coords[0], previous_coords[1], venue.lat, venue.lng)))
-        if leg > session.max_travel_min:
-            return None
-        earliest_arrival = current_time + timedelta(minutes=leg)
-        duration = venue.typical_duration_min or DEFAULT_DURATIONS.get(stop.slot, 60)
-        visit = next_open_visit(venue, day_name, earliest_arrival, duration, stop.slot)
-        if not visit:
-            return None
-        arrival, departure = visit
-        if departure > session_end:
-            return None
-
-        stop.venue = venue
-        stop.cost = venue.avg_cost_for_two
-        stop.arrival_time = arrival.strftime("%H:%M")
-        stop.departure_time = departure.strftime("%H:%M")
-        stop.travel_from_prev_min = leg
-        stop.distance_from_prev_km = round(
-            haversine_km(previous_coords[0], previous_coords[1], venue.lat, venue.lng) * ROAD_FACTOR,
-            1,
+        departure = _reschedule_stop(
+            stop, venue, previous_coords, current_time, day_name, session_end, session.max_travel_min
         )
+        if departure is None:
+            return None
         if index == stop_index:
             stop.why_picked = ""
             stop.backup_venue = None
@@ -295,6 +310,129 @@ def pick_three(ranked: list[DatePlan]) -> list[DatePlan]:
     return picked
 
 
+def _plan_budget(session: SessionDB) -> int:
+    """Budget is the lower of the two partners' limits."""
+    budget = session.budget_inr
+    if session.budget_b_inr and session.budget_b_inr > 0:
+        budget = min(budget, session.budget_b_inr)
+    return budget
+
+
+def _is_candidate(v: Venue, s_type: SlotType, indoor_only: bool, dislikes, dietary) -> bool:
+    if v.type != s_type:
+        return False
+    if indoor_only and not v.indoor:
+        return False
+    tags = [t.lower() for t in v.vibe_tags + v.cuisine_tags]
+    if any(d in tags for d in dislikes):
+        return False
+    if any("veg" in d.lower() for d in dietary) and not v.veg_friendly:
+        return False
+    return True
+
+
+def _slot_candidates(venues: list[Venue], requested_slots: list[SlotType], constraints: dict, indoor_only: bool):
+    """Per slot: the top 6 candidates for solving, and every candidate for backups."""
+    slot_cands: dict[SlotType, list[Venue]] = {}
+    slot_all_cands: dict[SlotType, list[Venue]] = {}
+    for s in requested_slots:
+        cands = [v for v in venues if _is_candidate(v, s, indoor_only, constraints["dislikes"], constraints["dietary"])]
+        # Sort candidates: combine raw score with value
+        cands.sort(key=lambda v: (score_venue(v, constraints, s), -v.avg_cost_for_two), reverse=True)
+        slot_all_cands[s] = cands
+        # Keep top 6 candidates per slot to allow broad budget exploration
+        slot_cands[s] = cands[:6] if cands else []
+    return slot_cands, slot_all_cands
+
+
+def _build_combo_stops(slots_to_try, combo, session: SessionDB, dt_start: datetime, dt_end: datetime,
+                       day_name: str, start_coords, budget: int):
+    """Schedule one venue combination. Returns (stops, total_cost, total_travel) or None."""
+    stops: list[PlannedStop] = []
+    cur_t = dt_start
+    total_cost = 0
+    total_travel = 0
+    prev_coords = start_coords
+    for slot, venue in zip(slots_to_try, combo):
+        travel_min = travel_minutes(prev_coords[0], prev_coords[1], venue.lat, venue.lng)
+        dist_km = haversine_km(prev_coords[0], prev_coords[1], venue.lat, venue.lng) * ROAD_FACTOR
+        if travel_min > session.max_travel_min:
+            return None
+
+        leg_min = int(round(travel_min))
+        earliest_arrival = cur_t + timedelta(minutes=leg_min)
+        total_travel += leg_min
+
+        dur = venue.typical_duration_min or DEFAULT_DURATIONS.get(slot, 60)
+        visit = next_open_visit(venue, day_name, earliest_arrival, dur, slot)
+        if not visit:
+            return None
+        arrival_t, depart_t = visit
+        if depart_t > dt_end:
+            return None
+
+        total_cost += venue.avg_cost_for_two
+        if total_cost > budget:
+            return None
+
+        stops.append(PlannedStop(
+            slot=slot,
+            venue=venue,
+            arrival_time=arrival_t.strftime("%H:%M"),
+            departure_time=depart_t.strftime("%H:%M"),
+            cost=venue.avg_cost_for_two,
+            travel_from_prev_min=int(round(travel_min)),
+            distance_from_prev_km=round(dist_km, 1),
+            backup_venue=None,
+        ))
+        cur_t = depart_t
+        prev_coords = (venue.lat, venue.lng)
+    return stops, total_cost, total_travel
+
+
+def _plans_with_fewer_stops(requested_slots: list[SlotType], solve_for_slots) -> list[DatePlan]:
+    """Order-preserving subsets, largest first, never below a two-stop date."""
+    for subset_size in range(len(requested_slots) - 1, 1, -1):
+        reduced_plans: list[DatePlan] = []
+        for subset in itertools.combinations(requested_slots, subset_size):
+            reduced_plans.extend(solve_for_slots(list(subset)))
+        if reduced_plans:
+            return reduced_plans
+    return []
+
+
+def _plan_rank_score(p: DatePlan, session: SessionDB, constraints: dict, slot_all_cands) -> float:
+    """Balance quality ratings + travel efficiency + budget reserve."""
+    quality_sum = sum(score_venue(s.venue, constraints, s.slot) for s in p.stops)
+    travel_pen = p.total_travel_min * 0.04
+    budget_bonus = min(2.5, p.budget_remaining / 800.0)
+    food_stops = [s for s in p.stops if s.slot in (SlotType.lunch, SlotType.cafe, SlotType.dinner)]
+    primary_cuisines = [s.venue.cuisine_tags[0].lower() for s in food_stops if s.venue.cuisine_tags]
+    variety_bonus = len(set(primary_cuisines)) * 0.7
+    repetition_penalty = (len(primary_cuisines) - len(set(primary_cuisines))) * 1.2
+    flexible_stops = sum(
+        1
+        for index, stop in enumerate(p.stops)
+        if any(
+            apply_venue_replacement(session, p, index, candidate)
+            for candidate in slot_all_cands.get(stop.slot, [])
+            if candidate.id != stop.venue.id
+        )
+    )
+    return quality_sum + budget_bonus + variety_bonus + flexible_stops * 2.0 - repetition_penalty - travel_pen
+
+
+def _assign_backups(plans: list[DatePlan], session: SessionDB, slot_all_cands) -> None:
+    """Backups are real constraint-safe swaps, not merely similar venues."""
+    for plan in plans:
+        for index, stop in enumerate(plan.stops):
+            ranked_alternatives = [v for v in slot_all_cands.get(stop.slot, []) if v.id != stop.venue.id]
+            for alternative in ranked_alternatives:
+                if apply_venue_replacement(session, plan, index, alternative):
+                    stop.backup_venue = alternative
+                    break
+
+
 def plan_date(
     session: SessionDB,
     taste_a: TasteCard,
@@ -306,15 +444,8 @@ def plan_date(
     venues = [v for v in load_venues() if v.city.lower() == session.city.lower()]
     slots_raw = json.loads(session.slots_enabled)
     requested_slots = [SlotType(s) for s in slots_raw]
-
-    # Budget is min of both limits
-    budget = session.budget_inr
-    if session.budget_b_inr and session.budget_b_inr > 0:
-        budget = min(budget, session.budget_b_inr)
-
+    budget = _plan_budget(session)
     constraints = merge_constraints(taste_a, taste_b)
-    dietary = constraints["dietary"]
-    dislikes = constraints["dislikes"]
 
     dt_start = datetime.strptime(f"{session.date} {session.time_start}", "%Y-%m-%d %H:%M")
     dt_end = datetime.strptime(f"{session.date} {session.time_end}", "%Y-%m-%d %H:%M")
@@ -322,30 +453,7 @@ def plan_date(
         return []
 
     day_name = dt_start.strftime("%A").lower()
-
-    def is_candidate(v: Venue, s_type: SlotType) -> bool:
-        if v.type != s_type:
-            return False
-        if indoor_only and not v.indoor:
-            return False
-        tags = [t.lower() for t in v.vibe_tags + v.cuisine_tags]
-        if any(d in tags for d in dislikes):
-            return False
-        if any("veg" in d.lower() for d in dietary) and not v.veg_friendly:
-            return False
-        return True
-
-    # Build candidates per slot, sorted by score with budget tier diversity
-    slot_cands: dict[SlotType, list[Venue]] = {}
-    slot_all_cands: dict[SlotType, list[Venue]] = {}
-    for s in requested_slots:
-        cands = [v for v in venues if is_candidate(v, s)]
-        # Sort candidates: combine raw score with value
-        cands.sort(key=lambda v: (score_venue(v, constraints, s), -v.avg_cost_for_two), reverse=True)
-        slot_all_cands[s] = cands
-        # Keep top 6 candidates per slot to allow broad budget exploration
-        slot_cands[s] = cands[:6] if cands else []
-
+    slot_cands, slot_all_cands = _slot_candidates(venues, requested_slots, constraints, indoor_only)
     start_coords = start_coordinates(session.city, session.start_area)
 
     def solve_for_slots(slots_to_try: list[SlotType]) -> list[DatePlan]:
@@ -355,74 +463,26 @@ def plan_date(
 
         found_plans: list[DatePlan] = []
         for combo in itertools.product(*candidate_lists):
-            stops: list[PlannedStop] = []
-            cur_t = dt_start
-            total_cost = 0
-            total_travel = 0
-            prev_coords = start_coords
-            valid = True
-
-            for slot, venue in zip(slots_to_try, combo):
-                travel_min = travel_minutes(prev_coords[0], prev_coords[1], venue.lat, venue.lng)
-                dist_km = haversine_km(prev_coords[0], prev_coords[1], venue.lat, venue.lng) * ROAD_FACTOR
-
-                if travel_min > session.max_travel_min:
-                    valid = False
-                    break
-
-                leg_min = int(round(travel_min))
-                earliest_arrival = cur_t + timedelta(minutes=leg_min)
-                total_travel += leg_min
-
-                dur = venue.typical_duration_min or DEFAULT_DURATIONS.get(slot, 60)
-                visit = next_open_visit(venue, day_name, earliest_arrival, dur, slot)
-                if not visit:
-                    valid = False
-                    break
-                arrival_t, depart_t = visit
-                arrive_s = arrival_t.strftime("%H:%M")
-
-                if depart_t > dt_end:
-                    valid = False
-                    break
-
-                total_cost += venue.avg_cost_for_two
-                if total_cost > budget:
-                    valid = False
-                    break
-
-                stops.append(PlannedStop(
-                    slot=slot,
-                    venue=venue,
-                    arrival_time=arrive_s,
-                    departure_time=depart_t.strftime("%H:%M"),
-                    cost=venue.avg_cost_for_two,
-                    travel_from_prev_min=int(round(travel_min)),
-                    distance_from_prev_km=round(dist_km, 1),
-                    backup_venue=None,
-                ))
-                cur_t = depart_t
-                prev_coords = (venue.lat, venue.lng)
-
-            if valid and len(stops) == len(slots_to_try):
-                plan = DatePlan(
-                    stops=stops,
-                    total_cost=total_cost,
-                    budget_remaining=budget - total_cost,
-                    total_travel_min=total_travel,
-                    constraints_ok={
-                        "budget": total_cost <= budget,
-                        "hours": True,
-                        "travel": True,  # each leg is checked against max_travel_min above
-                        "dietary": True,
-                    },
-                    matched_vibes=constraints["shared_vibes"],
-                    matched_cuisines=constraints["shared_cuisines"],
-                )
-                found_plans.append(plan)
-                if len(found_plans) >= 20:
-                    break
-
+            built = _build_combo_stops(slots_to_try, combo, session, dt_start, dt_end, day_name, start_coords, budget)
+            if built is None or len(built[0]) != len(slots_to_try):
+                continue
+            stops, total_cost, total_travel = built
+            found_plans.append(DatePlan(
+                stops=stops,
+                total_cost=total_cost,
+                budget_remaining=budget - total_cost,
+                total_travel_min=total_travel,
+                constraints_ok={
+                    "budget": total_cost <= budget,
+                    "hours": True,
+                    "travel": True,  # each leg is checked against max_travel_min above
+                    "dietary": True,
+                },
+                matched_vibes=constraints["shared_vibes"],
+                matched_cuisines=constraints["shared_cuisines"],
+            ))
+            if len(found_plans) >= 20:
+                break
         return found_plans
 
     # Try full requested slots first
@@ -433,46 +493,25 @@ def plan_date(
     # of two stops. This avoids food-heavy hard-coded fallbacks that can miss a
     # valid activity + sunset or cafe + activity plan on a tight budget.
     if not plans and len(requested_slots) > 2:
-        for subset_size in range(len(requested_slots) - 1, 1, -1):
-            reduced_plans: list[DatePlan] = []
-            for subset in itertools.combinations(requested_slots, subset_size):
-                reduced_plans.extend(solve_for_slots(list(subset)))
-            if reduced_plans:
-                plans = reduced_plans
-                break
+        plans = _plans_with_fewer_stops(requested_slots, solve_for_slots)
 
-    # Score and rank plans: balance quality ratings + travel efficiency + budget reserve
-    def plan_rank_score(p: DatePlan) -> float:
-        quality_sum = sum(score_venue(s.venue, constraints, s.slot) for s in p.stops)
-        travel_pen = p.total_travel_min * 0.04
-        budget_bonus = min(2.5, p.budget_remaining / 800.0)
-        food_stops = [s for s in p.stops if s.slot in (SlotType.lunch, SlotType.cafe, SlotType.dinner)]
-        primary_cuisines = [s.venue.cuisine_tags[0].lower() for s in food_stops if s.venue.cuisine_tags]
-        variety_bonus = len(set(primary_cuisines)) * 0.7
-        repetition_penalty = (len(primary_cuisines) - len(set(primary_cuisines))) * 1.2
-        flexible_stops = sum(
-            1
-            for index, stop in enumerate(p.stops)
-            if any(
-                apply_venue_replacement(session, p, index, candidate)
-                for candidate in slot_all_cands.get(stop.slot, [])
-                if candidate.id != stop.venue.id
-            )
-        )
-        return quality_sum + budget_bonus + variety_bonus + flexible_stops * 2.0 - repetition_penalty - travel_pen
-
-    plans.sort(key=plan_rank_score, reverse=True)
+    plans.sort(key=lambda p: _plan_rank_score(p, session, constraints, slot_all_cands), reverse=True)
     top_plans = pick_three(plans)
-
-    # Backups are real constraint-safe swaps, not merely similar venues.
-    for plan in top_plans:
-        for index, stop in enumerate(plan.stops):
-            ranked_alternatives = [v for v in slot_all_cands.get(stop.slot, []) if v.id != stop.venue.id]
-            for alternative in ranked_alternatives:
-                if apply_venue_replacement(session, plan, index, alternative):
-                    stop.backup_venue = alternative
-                    break
+    _assign_backups(top_plans, session, slot_all_cands)
     return top_plans
+
+
+def _indoor_alternatives(stop: PlannedStop, venues: list[Venue], day_name: str) -> list[Venue]:
+    """Indoor venues that could replace an outdoor stop, most specific first."""
+    others = [v for v in venues if v.indoor and v.id != stop.venue.id]
+    cands = [v for v in others if v.type == stop.slot and is_open(v, day_name, stop.arrival_time)]
+    if not cands:
+        # Check indoor venues of the same slot open anytime during the evening
+        cands = [v for v in others if v.type == stop.slot]
+    if not cands and stop.slot == SlotType.sunset:
+        # If no indoor sunset exists, substitute with cozy indoor cafe or evening activity
+        cands = [v for v in others if v.type in (SlotType.cafe, SlotType.activity)]
+    return cands
 
 
 def build_rain_mode_plan(plan: DatePlan, day_name: str) -> Tuple[DatePlan, str]:
@@ -485,36 +524,20 @@ def build_rain_mode_plan(plan: DatePlan, day_name: str) -> Tuple[DatePlan, str]:
     for stop in plan.stops:
         if stop.venue.indoor:
             new_stops.append(stop)
+            continue
+        cands = _indoor_alternatives(stop, venues, day_name)
+        if cands:
+            cands.sort(key=lambda x: x.rating, reverse=True)
+            sub = cands[0]
+            swapped = stop.model_copy(deep=True)
+            swapped.venue = sub
+            swapped.cost = sub.avg_cost_for_two
+            swapped.backup_venue = stop.venue
+            swapped.why_picked = f"Indoor sanctuary swap: {sub.name} in {sub.area}."
+            new_stops.append(swapped)
+            swapped_names.append(f"{stop.slot.value} ({sub.name})")
         else:
-            cands = [
-                v for v in venues
-                if v.type == stop.slot and v.indoor and v.id != stop.venue.id
-                and is_open(v, day_name, stop.arrival_time)
-            ]
-            if not cands:
-                # Check indoor venues of the same slot open anytime during the evening
-                cands = [
-                    v for v in venues
-                    if v.type == stop.slot and v.indoor and v.id != stop.venue.id
-                ]
-            if not cands and stop.slot == SlotType.sunset:
-                # If no indoor sunset exists, substitute with cozy indoor cafe or evening activity
-                cands = [
-                    v for v in venues
-                    if v.type in (SlotType.cafe, SlotType.activity) and v.indoor and v.id != stop.venue.id
-                ]
-            if cands:
-                cands.sort(key=lambda x: x.rating, reverse=True)
-                sub = cands[0]
-                swapped = stop.model_copy(deep=True)
-                swapped.venue = sub
-                swapped.cost = sub.avg_cost_for_two
-                swapped.backup_venue = stop.venue
-                swapped.why_picked = f"Indoor sanctuary swap: {sub.name} in {sub.area}."
-                new_stops.append(swapped)
-                swapped_names.append(f"{stop.slot.value} ({sub.name})")
-            else:
-                new_stops.append(stop)
+            new_stops.append(stop)
 
     new_cost = sum(s.cost for s in new_stops)
     note = (

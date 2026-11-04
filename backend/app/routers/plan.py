@@ -195,30 +195,87 @@ def get_plan(token: str):
     return _redact_surprise_plans(plans, row.city) if _surprise_is_hidden(row, token) else plans
 
 
+def _find_session(token: str):
+    """The session row that either partner's token belongs to, or None."""
+    with DBSession(engine) as db:
+        return db.exec(
+            select(SessionDB).where(
+                (SessionDB.token_a == token) | (SessionDB.token_b == token)
+            )
+        ).first()
+
+
+def _load_swap_target(row, token: str, plan_index: int, stop_index: int):
+    """Validate a swap request and return (all plans, the chosen plan)."""
+    if not row or not row.plan_json:
+        raise HTTPException(status_code=404, detail="Plan not found")
+    if _surprise_is_hidden(row, token):
+        raise HTTPException(status_code=403, detail="Stops stay locked until the surprise date begins")
+    plans_raw = json.loads(row.plan_json)
+    if plan_index < 0 or plan_index >= len(plans_raw):
+        raise HTTPException(status_code=400, detail="Invalid plan index")
+    plan = DatePlan.model_validate(plans_raw[plan_index])
+    if stop_index < 0 or stop_index >= len(plan.stops):
+        raise HTTPException(status_code=400, detail="Invalid stop index")
+    return plans_raw, plan
+
+
+def _allowed_by_constraints(venue, constraints) -> bool:
+    """A venue is allowed when it has no disliked tag and meets a veg requirement."""
+    tags = [t.lower() for t in venue.vibe_tags + venue.cuisine_tags]
+    if any(d in tags for d in constraints["dislikes"]):
+        return False
+    needs_veg = any("veg" in d.lower() for d in constraints["dietary"])
+    return venue.veg_friendly or not needs_veg
+
+
+def _swap_candidates(city: str, slot, old_venue, constraints) -> list:
+    """Venues in the same city and slot that could replace old_venue."""
+    return [
+        v for v in load_venues()
+        if v.city.lower() == city.lower()
+        and v.type == slot and v.id != old_venue.id
+        and _allowed_by_constraints(v, constraints)
+    ]
+
+
+def _feasible_replacements(row, plan, stop_index: int, candidates: list, constraints, slot) -> list[tuple]:
+    """(venue, plan) pairs that keep every constraint, best first."""
+    feasible: list[tuple] = []
+    for candidate in candidates:
+        replacement_plan = apply_venue_replacement(row, plan, stop_index, candidate)
+        if replacement_plan:
+            feasible.append((candidate, replacement_plan))
+    if not feasible:
+        raise HTTPException(status_code=422, detail="No alternative can preserve the schedule, budget, hours, and travel limits")
+    feasible.sort(
+        key=lambda item: (score_venue(item[0], constraints, slot), -item[1].total_travel_min),
+        reverse=True,
+    )
+    return feasible
+
+
+def _save_plans(token: str, plans_raw: list) -> None:
+    with DBSession(engine) as db:
+        row_update = db.exec(
+            select(SessionDB).where(
+                (SessionDB.token_a == token) | (SessionDB.token_b == token)
+            )
+        ).first()
+        if row_update:
+            row_update.plan_json = json.dumps(plans_raw)
+            db.add(row_update)
+            db.commit()
+
+
 @router.post("/{token}/swap/{plan_index}/{stop_index}")
 async def swap_stop(token: str, plan_index: int, stop_index: int, apply: bool = False):
     """
     Swap Stop button: locks all other stops, re-solves that slot,
     and returns a precise diff (old total vs new total, travel change, budget ok).
     """
-    with DBSession(engine) as db:
-        row = db.exec(
-            select(SessionDB).where(
-                (SessionDB.token_a == token) | (SessionDB.token_b == token)
-            )
-        ).first()
-    if not row or not row.plan_json:
-        raise HTTPException(status_code=404, detail="Plan not found")
-    if _surprise_is_hidden(row, token):
-        raise HTTPException(status_code=403, detail="Stops stay locked until the surprise date begins")
-
-    plans_raw = json.loads(row.plan_json)
-    if plan_index < 0 or plan_index >= len(plans_raw):
-        raise HTTPException(status_code=400, detail="Invalid plan index")
-
-    plan = DatePlan.model_validate(plans_raw[plan_index])
-    if stop_index < 0 or stop_index >= len(plan.stops):
-        raise HTTPException(status_code=400, detail="Invalid stop index")
+    row = _find_session(token)
+    plans_raw, plan = _load_swap_target(row, token, plan_index, stop_index)
 
     taste_a = TasteCard.model_validate_json(row.taste_a)
     taste_b = TasteCard.model_validate_json(row.taste_b)
@@ -230,29 +287,9 @@ async def swap_stop(token: str, plan_index: int, stop_index: int, apply: bool = 
     old_total_cost = plan.total_cost
     old_travel_total = plan.total_travel_min
 
-    # Find candidate substitutes for this slot (excluding current venue)
-    venues = [v for v in load_venues() if v.city.lower() == row.city.lower()]
-    raw_candidates = [
-        v for v in venues
-        if v.type == slot_to_swap and v.id != old_venue.id
-        and not any(d in [t.lower() for t in v.vibe_tags + v.cuisine_tags] for d in constraints["dislikes"])
-        and (not any("veg" in d.lower() for d in constraints["dietary"]) or v.veg_friendly)
-    ]
-
-    feasible: list[tuple] = []
-    for candidate in raw_candidates:
-        replacement_plan = apply_venue_replacement(row, plan, stop_index, candidate)
-        if replacement_plan:
-            feasible.append((candidate, replacement_plan))
-
-    if not feasible:
-        raise HTTPException(status_code=422, detail="No alternative can preserve the schedule, budget, hours, and travel limits")
-
-    feasible.sort(
-        key=lambda item: (score_venue(item[0], constraints, slot_to_swap), -item[1].total_travel_min),
-        reverse=True,
-    )
-    best_substitute, replacement_plan = feasible[0]
+    candidates = _swap_candidates(row.city, slot_to_swap, old_venue, constraints)
+    feasible = _feasible_replacements(row, plan, stop_index, candidates, constraints, slot_to_swap)
+    _best_substitute, replacement_plan = feasible[0]
     backup_venue = feasible[1][0] if len(feasible) > 1 else None
     new_stop = replacement_plan.stops[stop_index]
     new_stop.backup_venue = backup_venue
@@ -262,16 +299,7 @@ async def swap_stop(token: str, plan_index: int, stop_index: int, apply: bool = 
 
     if apply:
         plans_raw[plan_index] = plan.model_dump()
-        with DBSession(engine) as db:
-            row_update = db.exec(
-                select(SessionDB).where(
-                    (SessionDB.token_a == token) | (SessionDB.token_b == token)
-                )
-            ).first()
-            if row_update:
-                row_update.plan_json = json.dumps(plans_raw)
-                db.add(row_update)
-                db.commit()
+        _save_plans(token, plans_raw)
 
     return {
         "new_stop": new_stop.model_dump(),
