@@ -7,8 +7,7 @@ Provides:
 - Learned taste insights ("What I learned about you two")
 """
 from __future__ import annotations
-import json
-from typing import Optional, List, Dict, Any
+from typing import Optional, Any
 from sqlmodel import Session as DBSession, select
 from app.db import engine
 from app.models.schema import SessionDB, TasteCard, TasteMemoryDB, StopFeedback

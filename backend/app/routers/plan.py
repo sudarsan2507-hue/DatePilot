@@ -11,17 +11,11 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, HTTPException
 from sqlmodel import Session as DBSession, select
 from app.db import engine
-from app.models.schema import SessionDB, TasteCard, DatePlan, PlannedStop, SlotType
+from app.models.schema import SessionDB, TasteCard, DatePlan
 from app.services.planner import (
     plan_date,
-    build_rain_mode_plan,
     load_venues,
     score_venue,
-    travel_minutes,
-    haversine_km,
-    is_open,
-    ROAD_FACTOR,
-    DEFAULT_DURATIONS,
     merge_constraints,
     apply_venue_replacement,
     start_coordinates,

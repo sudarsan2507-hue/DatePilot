@@ -5,7 +5,6 @@ only source used for hard budget, hours, dietary, and venue constraints.
 """
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 
 import httpx

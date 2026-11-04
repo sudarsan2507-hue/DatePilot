@@ -11,7 +11,7 @@ import itertools
 from functools import lru_cache
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Optional, List, Dict, Tuple
+from typing import Tuple
 from app.models.schema import (
     Venue, DatePlan, PlannedStop, TasteCard, SlotType, SessionDB
 )

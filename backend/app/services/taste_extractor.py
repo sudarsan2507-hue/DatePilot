@@ -8,7 +8,7 @@ import io
 import json
 import re
 import zipfile
-from typing import Any, Dict, List, Optional
+from typing import Any
 from app.llm import chat_json, chat_vision
 from app.models.schema import TasteCard, PriceComfort
 from app.services.tag_mapping import card_from_answers
