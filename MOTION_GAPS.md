@@ -1,4 +1,4 @@
-# Motion gaps — DatePilot
+# Motion gaps - DatePilot
 
 Where motion graphics could go, measured in a real browser (Playwright, Chromium) at three
 viewport widths: **1440 × 900** (laptop), **1024 × 768** (small laptop / tablet landscape) and
@@ -60,16 +60,16 @@ Rules live in `.claude/skills/datepilot-ui/SKILL.md`.
 
 | # | Gap | 1440 | 1024 | 390 | Shown on phone? | Today |
 |---|---|---|---|---|---|---|
-| 1 | Side gutters on form steps, 768–1179px wide | filled | **176 × full height, each side** | none | — | **Empty** |
-| 2 | Side gutters on the plans page | **208 × ~3,300, each side** | 24 (none) | none | — | **Empty** |
+| 1 | Side gutters on form steps, 768–1179px wide | filled | **176 × full height, each side** | none | - | **Empty** |
+| 2 | Side gutters on the plans page | **208 × ~3,300, each side** | 24 (none) | none | - | **Empty** |
 | 3 | Blank band under short steps, above the footer | **~100–190 tall** | ~60–100 | ~60 | yes | **Empty** |
 | 4 | Waiting for partner (empty state) | 672 × ~300 card | same | 358 × ~330 | yes | Static clock icon |
 | 5 | "Reading your answers" wait after the quiz | button only | same | same | yes | **No visual, 10–20 s** |
 | 6 | Hero, left column above/below the text | **520 × ~125 above + ~125 below** | 456 × ~25 | none (stacked) | no | **Empty** |
 | 7 | Upload drop zones (Instagram / screenshots) | ~606 × 230 | same | ~316 × 290 | yes | Static icon |
 | 8 | Invite card header | 672 × ~120 | same | 358 × ~140 | yes | Text only |
-| 9 | Plans summary column below the sticky card | 320 × ~2,300 (scrolls under sticky) | same | — | no | Empty, but sticky |
-| — | Already animated | hero card, side scenes (≥1180px), planning scene, step bar, map | | | | |
+| 9 | Plans summary column below the sticky card | 320 × ~2,300 (scrolls under sticky) | same | - | no | Empty, but sticky |
+| - | Already animated | hero card, side scenes (≥1180px), planning scene, step bar, map | | | | |
 
 ### 1. Side gutters on form steps when the window is 768–1179px wide
 - **Where:** left and right of the main card on every form step: setup (below the hero), your
