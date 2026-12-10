@@ -6,7 +6,9 @@ services:
     region: singapore
     plan: free
     rootDir: backend
-    buildCommand: pip install -r requirements.txt
+    # Pulls real places from OpenStreetMap at each deploy; --soft keeps the build
+    # going (curated venues only) if Overpass is down.
+    buildCommand: pip install -r requirements.txt && python scripts/import_osm_venues.py --soft
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: CORS_ORIGINS

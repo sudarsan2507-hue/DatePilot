@@ -1,13 +1,21 @@
 import React, { useState } from 'react';
 import { Check, Copy, Lock } from 'lucide-react';
+import PaperPlane from './motion/PaperPlane';
 
 export default function PartnerInvite({ tokenB, onSwitchToPartnerB }) {
   const [copied, setCopied] = useState(false);
+  const [sends, setSends] = useState(0);
   const shareUrl = `${window.location.origin}/#invite=${tokenB}`;
 
-  const copyToClipboard = () => {
-    navigator.clipboard.writeText(shareUrl);
+  const copyToClipboard = async () => {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      document.getElementById('dp-share')?.select();
+      return;
+    }
     setCopied(true);
+    setSends((n) => n + 1);
     setTimeout(() => setCopied(false), 2500);
   };
 
@@ -19,7 +27,8 @@ export default function PartnerInvite({ tokenB, onSwitchToPartnerB }) {
         Send this private link. They answer the same questions on their own phone.
       </p>
 
-      <div className="mt-6 flex flex-col gap-2 sm:flex-row">
+      <div className="relative mt-6 flex flex-col gap-2 sm:flex-row">
+        {sends > 0 && <PaperPlane key={sends} />}
         <label htmlFor="dp-share" className="sr-only">Invite link</label>
         <input id="dp-share" type="text" readOnly value={shareUrl} onFocus={(e) => e.target.select()} className="dp-field min-w-0 flex-1 font-mono text-sm md:text-sm" />
         <button type="button" onClick={copyToClipboard} className="dp-btn-primary shrink-0">

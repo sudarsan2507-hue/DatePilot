@@ -2,7 +2,7 @@
 
 **Live demo:** [datepilot.onrender.com](https://datepilot.onrender.com) (free Render tier, so the first load can take up to a minute while it wakes up)
 
-DatePilot builds a real, constraint-checked India date for two people. Partner A chooses a supported city and starting locality; each partner then submits preferences privately, and the application reveals only their overlap. An open-weight model extracts taste and writes explanations, while deterministic Python enforces city boundaries, budget, opening hours, dietary rules, travel limits, and the requested time window.
+DatePilot plans a date you'll both enjoy. Each partner answers privately, the app keeps only what you share, and it builds a real, constraint-checked day for two. Partner A chooses a supported city and starting locality; each partner then submits preferences privately, and the application reveals only their overlap. An open-weight model extracts taste and writes explanations, while deterministic Python enforces city boundaries, budget, opening hours, dietary rules, travel limits, and the requested time window.
 
 The India-branded launch dataset currently supports Chennai, Coimbatore, and Madurai. Every venue is tagged by city so plans, backups, swaps, and rain alternatives cannot cross city boundaries. More Indian cities can be added by extending the locality map and curated venue data.
 
@@ -12,9 +12,41 @@ DatePilot optionally enriches a generated plan with free public services:
 
 - OSRM provides live driving distance/time per itinerary leg (`/plan/{token}/routes/{plan_index}`), with the deterministic Haversine estimate as fallback.
 - Open-Meteo provides the selected city’s forecast and rain signal (`/live/weather`).
-- OpenStreetMap Overpass provides nearby discovery suggestions (`/live/nearby`). Discovery results are marked unverified and never enter a plan automatically; only the curated venue file is used for hard constraints.
+- OpenStreetMap Overpass provides nearby discovery suggestions (`/live/nearby`).
 
 These integrations require no API keys and use short timeouts so a provider outage never blocks planning.
+
+## More venues from OpenStreetMap
+
+The hand-checked list in `backend/data/venues.json` is small. To add real places from
+OpenStreetMap, run:
+
+```powershell
+Set-Location backend
+python scripts/import_osm_venues.py
+```
+
+This writes `backend/data/venues_osm.json` (up to 40 places per slot type per city). The
+planner uses these as extra options, with care:
+
+- Restaurants, cafés and museums are only added if OpenStreetMap lists their opening hours.
+- Parks and beaches without hours get daylight hours, and the plan says so.
+- Prices are typical prices for that kind of place, shown as "about ₹…".
+- Places are marked "From OpenStreetMap. Not checked by us yet", rank below hand-checked
+  venues, and never get a made-up rating.
+- Veg-friendly only when OpenStreetMap says so.
+
+The Render build runs the import on every deploy (`--soft`, so a slow Overpass server never
+breaks the build). Set `OSM_VENUES=off` to plan from the hand-checked list only.
+
+## Booking, saved dates and the app
+
+- **Book a table:** lunch, café and dinner stops link to the place on District, Swiggy
+  Dineout and Google Maps. DatePilot only links out; no booking or payment happens here.
+- **Our dates:** save a plan, then rate it afterwards. Saved dates stay in that browser
+  (localStorage); nothing is sent to the server.
+- **Install:** the site is a PWA (`manifest.webmanifest`, `sw.js`), so it installs to the home
+  screen and opens offline. API calls are never cached.
 
 ## Run locally
 

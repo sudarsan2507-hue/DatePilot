@@ -189,3 +189,94 @@
   }
   .dp-halo { opacity: 0 !important; }
 }
+
+/* ---------- Actions that answer a tap (save, copy, book, install) ---------- */
+
+/* "Save to our dates": a pin drops onto the button, then a ring spreads. One shot. */
+@keyframes dp-pin-drop {
+  0%   { opacity: 0; transform: translateY(-16px); }
+  55%  { opacity: 1; transform: translateY(1px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes dp-pin-ring {
+  0%   { opacity: .55; transform: scale(.4); }
+  100% { opacity: 0; transform: scale(2.2); }
+}
+@keyframes dp-pin-out {
+  to { opacity: 0; transform: translateY(-4px); }
+}
+.dp-pin { animation: dp-pin-drop 520ms cubic-bezier(.2,.7,.2,1) both, dp-pin-out 400ms ease-in 1400ms forwards; }
+.dp-pin-ring { transform-origin: 50% 100%; animation: dp-pin-ring 700ms ease-out 420ms both; }
+
+/* Invite: a paper plane leaves the "Copy link" button. Under 1s. */
+@keyframes dp-plane {
+  0%   { opacity: 0; transform: translate(0, 0) rotate(0deg) scale(.8); }
+  15%  { opacity: 1; }
+  100% { opacity: 0; transform: translate(120px, -70px) rotate(-8deg) scale(1); }
+}
+@keyframes dp-plane-trail {
+  from { stroke-dashoffset: 1; opacity: .7; }
+  to   { stroke-dashoffset: 0; opacity: 0; }
+}
+.dp-plane { animation: dp-plane 850ms cubic-bezier(.3,.6,.3,1) both; }
+.dp-plane-trail { stroke-dasharray: 1; animation: dp-plane-trail 850ms ease-out both; }
+
+/* Booking links come in one after another when the sheet opens. */
+@keyframes dp-row-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.book-row { animation: dp-row-in 260ms cubic-bezier(.2,.7,.2,1) both; }
+.book-arrow { transition: transform 180ms ease-out; }
+@media (hover: hover) {
+  .group:hover .book-arrow { transform: translate(2px, -2px); }
+}
+
+/* "Install app" slides in once the browser says the app can be installed. */
+@keyframes dp-install-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.dp-install-in { animation: dp-install-in 320ms cubic-bezier(.2,.7,.2,1) both; }
+
+/* ---------- #6 Hero: how it works ---------- */
+
+@keyframes dp-how-line { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes dp-how-step { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+.dp-how-line { transform-origin: left center; animation: dp-how-line 1400ms cubic-bezier(.2,.7,.2,1) 300ms both; }
+.dp-how-step { animation: dp-how-step 400ms ease-out both; }
+.dp-how-step:nth-child(1) { animation-delay: 300ms; }
+.dp-how-step:nth-child(2) { animation-delay: 750ms; }
+.dp-how-step:nth-child(3) { animation-delay: 1200ms; }
+
+/* ---------- #7 Upload drop zone ---------- */
+
+@keyframes dp-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@media (hover: hover) {
+  .dp-drop:hover .dp-drop-icon { animation: dp-bob 1.2s ease-in-out infinite; }
+}
+.dp-drop.is-over .dp-drop-icon { animation: dp-bob 900ms ease-in-out infinite; }
+
+/* ---------- Our dates: ticket stubs tucked in one after another ---------- */
+
+@keyframes dp-stub-in {
+  from { opacity: 0; transform: translateX(-14px) rotate(-1.2deg); }
+  to   { opacity: 1; transform: translateX(0) rotate(0); }
+}
+@keyframes dp-stamp {
+  0%   { opacity: 0; transform: scale(1.35) rotate(-14deg); }
+  60%  { opacity: 1; transform: scale(.96) rotate(-8deg); }
+  100% { opacity: 1; transform: scale(1) rotate(-8deg); }
+}
+.dp-stub { animation: dp-stub-in 480ms cubic-bezier(.2,.7,.2,1) both; }
+.dp-stamp { animation: dp-stamp 420ms cubic-bezier(.2,.7,.2,1) both; }
+.dp-star { transition: transform 160ms ease-out, color 160ms ease-out; }
+.dp-star[aria-checked="true"] { transform: scale(1.08); }
+
+@media (prefers-reduced-motion: reduce) {
+  .dp-pin, .dp-pin-ring, .dp-plane, .dp-plane-trail, .book-row, .dp-install-in,
+  .dp-how-line, .dp-how-step, .dp-stub, .dp-stamp, .dp-drop-icon {
+    animation: none !important;
+  }
+  .dp-plane, .dp-plane-trail, .dp-pin-ring { display: none; }
+}

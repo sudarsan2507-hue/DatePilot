@@ -11,7 +11,11 @@ import RatingModal from './components/RatingModal';
 import PartnerLimits from './components/PartnerLimits';
 import QuickStart from './components/QuickStart';
 import Personalize from './components/Personalize';
-import { ArrowLeft, ArrowUpRight, Check, Eye, MapPin, Plus, Sparkles, Users, Wallet } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Check, Clock, Download, Eye, Lock, Plus, Sparkles, Ticket, Users, Wallet } from 'lucide-react';
+import OurDates from './components/OurDates';
+import HowItWorks from './components/motion/HowItWorks';
+import { loadDates } from './lib/memories';
+import { useInstallPrompt } from './lib/install';
 import { useReveal, useTilt } from './lib/motion';
 import { SideArtLeft, SideArtRight } from './components/SideScenes';
 import { GutterKolam, GutterPetals } from './components/motion/GutterArt';
@@ -57,6 +61,24 @@ export default function App() {
   useEffect(() => {
     api.getConfig().then(setServerConfig).catch(() => {});
   }, []);
+
+  // "Our dates" count for the header, kept in sync with saves on any tab.
+  const [savedCount, setSavedCount] = useState(() => loadDates().length);
+  useEffect(() => {
+    const sync = () => setSavedCount(loadDates().length);
+    window.addEventListener('dp-dates-changed', sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener('dp-dates-changed', sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+  const [viewBeforeDates, setViewBeforeDates] = useState('start');
+  const openDates = () => {
+    if (view !== 'dates') setViewBeforeDates(view);
+    setView('dates');
+  };
+  const { canInstall, install } = useInstallPrompt();
 
   // Intro: first visit in a browser session, after the inactivity timeout, or from the logo.
   // A new key replays it from the start.
@@ -462,11 +484,29 @@ export default function App() {
             <span className="brand-mark" aria-hidden="true">d.</span>
             <span>
               <span className="block font-serif text-xl leading-none tracking-tight">DatePilot</span>
-              <span className="mt-1 hidden text-xs tracking-[0.12em] text-ink-3 uppercase sm:block">A little more together</span>
+              <span className="mt-1 hidden text-xs text-ink-3 sm:block">Plan a date you&rsquo;ll both enjoy</span>
             </span>
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 sm:gap-2">
+            {canInstall && (
+              <button type="button" onClick={install} className="dp-btn-quiet dp-install-in px-3 text-sm">
+                <Download size={18} strokeWidth={1.5} aria-hidden="true" />
+                <span className="hidden sm:inline">Install app</span>
+                <span className="sr-only sm:hidden">Install app</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openDates}
+              aria-current={view === 'dates' ? 'page' : undefined}
+              className={`dp-btn-quiet px-3 text-sm ${view === 'dates' ? 'border-ink-3 text-ink' : ''}`}
+            >
+              <Ticket size={18} strokeWidth={1.5} aria-hidden="true" />
+              <span className="hidden sm:inline">Our dates</span>
+              <span className="sr-only sm:hidden">Our dates</span>
+              {savedCount > 0 && <span className="min-w-5 rounded-full bg-well px-1.5 text-xs tabular-nums text-ink-2">{savedCount}</span>}
+            </button>
             {/* Demo shortcut: preview the partner's private side on this device */}
             {DEMO_MODE && mode === 'together' && tokenA && tokenB && activePartner === 'a' && (
               <button type="button" onClick={handleSwitchToPartnerB} className="dp-btn-quiet px-3 text-sm">
@@ -503,22 +543,18 @@ export default function App() {
       {view === 'start' && (
         <section className="mx-auto grid max-w-6xl items-center gap-8 px-4 pb-12 pt-8 md:px-6 md:pt-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,34rem)] lg:gap-14 lg:pb-16">
           <div className="animate-enter">
-            <p className="flex items-center gap-2 dp-eyebrow">
-              <span className="h-1.5 w-1.5 rounded-full bg-accent-soft" aria-hidden="true" />
-              Dates on any budget · India
-            </p>
-            <h1 className="mt-5 text-[44px] leading-[1.04] md:text-[52px] lg:text-[68px]">
-              Less planning.{' '}<br className="hidden sm:block" />
-              More <em className="text-accent-soft">butterflies.</em>
+            <h1 className="text-[44px] leading-[1.04] md:text-[52px] lg:text-[64px]">
+              A date you&rsquo;ll both<br className="hidden sm:block" /> actually enjoy.
             </h1>
             <p className="mt-5 max-w-md text-base leading-relaxed text-ink-2 md:text-lg">
-              A fresh, impressive date within your budget. Never the same date twice.
+              Each of you says what you like, privately. We keep only what you share and plan the day around it, in Chennai, Coimbatore and Madurai.
             </p>
             <ul className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink-3">
+              <li className="flex items-center gap-2"><Lock size={16} strokeWidth={1.5} aria-hidden="true" />Answers stay private</li>
               <li className="flex items-center gap-2"><Wallet size={16} strokeWidth={1.5} aria-hidden="true" />Never over budget</li>
-              <li className="flex items-center gap-2"><MapPin size={16} strokeWidth={1.5} aria-hidden="true" />Real local places</li>
-              <li className="flex items-center gap-2"><Sparkles size={16} strokeWidth={1.5} aria-hidden="true" />Ready in seconds</li>
+              <li className="flex items-center gap-2"><Clock size={16} strokeWidth={1.5} aria-hidden="true" />Open when you get there</li>
             </ul>
+            <HowItWorks className="mt-8 max-w-md" />
           <div ref={heroTiltRef} className="tilt date-preview mt-10 hidden w-full max-w-sm animate-enter lg:block" aria-label="Example date">
             <div className="preview-top"><span>A DAY WORTH KEEPING</span><span>01 / 03</span></div>
             <div className="preview-art" aria-hidden="true">
@@ -545,7 +581,7 @@ export default function App() {
         </section>
       )}
 
-      {mode === 'together' && (
+      {mode === 'together' && view !== 'dates' && (
       <nav aria-label="Planning progress" className="mx-auto max-w-2xl px-4 pt-8 md:px-6 md:pt-10">
         {(() => {
           const steps = [
@@ -601,6 +637,13 @@ export default function App() {
           </aside>
         )}
         <div className="min-w-0">
+        {view === 'dates' && (
+          <OurDates
+            onPlanNew={resetAll}
+            onBack={plans.length > 0 && viewBeforeDates !== 'dates' ? () => setView(viewBeforeDates) : undefined}
+          />
+        )}
+
         {/* Solo: optional answers about their date and about you */}
         {view === 'personalize' && (
           <Personalize onReplan={handleReplan} onBack={() => setView('plans')} />
@@ -731,7 +774,7 @@ export default function App() {
       )}
       <footer className="mx-auto max-w-6xl border-t border-line px-4 py-10 text-center md:px-6">
         <p className="font-serif text-xl">DatePilot</p>
-        <p className="mt-2 text-sm text-ink-3">Good company. Thoughtful plans. Now planning in Chennai, Coimbatore and Madurai.</p>
+        <p className="mt-2 text-sm text-ink-3">Private answers, real places, never over budget. Now planning in Chennai, Coimbatore and Madurai.</p>
       </footer>
 
       {introKey && <IntroOverlay key={introKey} onDone={() => setIntroKey(null)} />}

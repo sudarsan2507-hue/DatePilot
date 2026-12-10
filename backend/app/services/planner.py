@@ -7,6 +7,7 @@ and returns top-3 plans with ranked backup venues and constraint checks.
 from __future__ import annotations
 import json
 import math
+import os
 import itertools
 from functools import lru_cache
 from datetime import datetime, timedelta
@@ -17,6 +18,8 @@ from app.models.schema import (
 )
 
 VENUES_PATH = Path(__file__).parent.parent.parent / "data" / "venues.json"
+OSM_VENUES_PATH = Path(__file__).parent.parent.parent / "data" / "venues_osm.json"
+UNVERIFIED_PENALTY = 1.5  # curated venues win a tie; OSM ones fill gaps
 ROAD_FACTOR = 1.4      # haversine × road factor ≈ urban road distance
 AVG_SPEED_KMH = 24.0   # conservative Tamil Nadu city traffic estimate
 
@@ -80,9 +83,29 @@ def _clock(hhmm: str):
     return datetime.strptime(hhmm.strip(), "%H:%M").time()
 
 
+def _mtime(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+@lru_cache(maxsize=4)
+def _load_venues_cached(curated_path: str, curated_mtime: float, osm_path: str, osm_mtime: float) -> tuple[Venue, ...]:
+    with open(curated_path, encoding="utf-8") as f:
+        venues = [Venue.model_validate(v) for v in json.load(f)]
+    if osm_mtime:
+        with open(osm_path, encoding="utf-8") as f:
+            venues += [Venue.model_validate(v) for v in json.load(f)]
+    return tuple(venues)
+
+
 def load_venues() -> list[Venue]:
-    with open(VENUES_PATH, encoding="utf-8") as f:
-        return [Venue.model_validate(v) for v in json.load(f)]
+    """Curated venues, plus OpenStreetMap ones when data/venues_osm.json exists.
+    Set OSM_VENUES=off to plan from the curated list only. Cached until a file changes."""
+    use_osm = os.getenv("OSM_VENUES", "on").strip().lower() not in ("off", "0", "false", "no")
+    osm_mtime = _mtime(OSM_VENUES_PATH) if use_osm else 0.0
+    return list(_load_venues_cached(str(VENUES_PATH), _mtime(VENUES_PATH), str(OSM_VENUES_PATH), osm_mtime))
 
 
 def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -192,6 +215,8 @@ def merge_constraints(a: TasteCard, b: TasteCard) -> dict:
 def score_venue(venue: Venue, constraints: dict, slot: SlotType) -> float:
     """Score individual venue based on rating, preference overlap, and affordability."""
     score = venue.rating * 1.5
+    if not venue.verified:
+        score -= UNVERIFIED_PENALTY
 
     vibe_matches = sum(1 for v in constraints.get("shared_vibes", []) if v.lower() in [vt.lower() for vt in venue.vibe_tags])
     score += vibe_matches * 1.2

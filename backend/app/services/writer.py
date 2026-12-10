@@ -46,7 +46,7 @@ def _facts_ok(text: str, numbers: set[float], times: set[str]) -> bool:
 def _stop_numbers(stop: PlannedStop) -> set[float]:
     return {
         float(stop.cost),
-        float(stop.venue.rating),
+        *([float(stop.venue.rating)] if stop.venue.verified else []),
         float(stop.travel_from_prev_min),
         float(stop.distance_from_prev_km),
         float(stop.venue.typical_duration_min or 0),
@@ -63,7 +63,7 @@ Facts you may use:
 - Feel of the place: {', '.join(stop.venue.vibe_tags) or 'not listed'}
 - Food: {', '.join(stop.venue.cuisine_tags) or 'not listed'}
 - What they both like here: {', '.join(vibe_overlap + cuisine_overlap) or 'a calm setting'}
-- Rating: {stop.venue.rating} out of 5
+{f"- Rating: {stop.venue.rating} out of 5" if stop.venue.verified else "- Rating: none, do not mention ratings"}
 Rules: no prices, no times, no exclamation marks, no quotes. Do not invent facts."""
 
 
@@ -74,8 +74,11 @@ def _template_why(stop: PlannedStop, vibe_overlap: list[str], cuisine_overlap: l
         reasons.append(f"it has the {', '.join(v.replace('-', ' ') for v in vibe_overlap)} feel you both like")
     if cuisine_overlap:
         reasons.append(f"it serves the {', '.join(c.replace('-', ' ') for c in cuisine_overlap)} food you both enjoy")
-    if not reasons:
+    if not reasons and stop.venue.verified:
         reasons.append(f"it is one of the best-rated places in {stop.venue.area} ({stop.venue.rating} out of 5)")
+    if not reasons:
+        # OSM places have no real rating, so say what the place is instead of inventing a score
+        reasons.append(f"it fits your {stop.slot.value} time and is a short drive away in {stop.venue.area}")
     return f"Picked because {' and '.join(reasons)}."
 
 

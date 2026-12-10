@@ -1,12 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useCountUp } from '../lib/motion';
 import { directionsTo, downloadCalendar, fullRouteUrl, shareText } from '../lib/dayTools';
 import RouteMap from './RouteMap';
 import PlansRouteMargin from './motion/PlansRouteMargin';
 import ReadingAnswers from './motion/ReadingAnswers';
+import BookTableSheet from './BookTableSheet';
+import SavedPin from './motion/SavedPin';
+import { canBook } from '../lib/booking';
+import { isSaved, planKey, saveDate } from '../lib/memories';
 import {
-  ArrowUpRight, BedDouble, CalendarPlus, Car, Check, CloudSun, Coffee, MapPin, Navigation,
-  Palette, RefreshCw, Share2, Sparkles, Star, Sunset, Umbrella, Utensils, Wine, X,
+  ArrowUpRight, BedDouble, BookmarkPlus, CalendarPlus, Car, Check, CloudSun, Coffee, MapPin, Navigation,
+  Palette, RefreshCw, Share2, Sparkles, Star, Sunset, Ticket, Umbrella, Utensils, Wine, X,
 } from 'lucide-react';
 
 const SLOT_ICONS = {
@@ -82,11 +86,20 @@ export default function ItineraryViewer({
 }) {
   const [showStaySuggestion, setShowStaySuggestion] = useState(false);
   const [shared, setShared] = useState(false);
+  const [bookStop, setBookStop] = useState(null);
+  const [savedKey, setSavedKey] = useState('');
+  const [justSaved, setJustSaved] = useState(false);
 
   const activePlan = plans?.[selectedPlanIndex] || plans?.[0];
   const shownTotal = useCountUp(activePlan?.total_cost || 0);
   const shownLeft = useCountUp(activePlan?.budget_remaining || 0);
   const shownDrive = useCountUp(activePlan?.total_travel_min || 0);
+
+  const currentKey = activePlan ? planKey(activePlan, date) : '';
+  useEffect(() => {
+    setSavedKey(isSaved(currentKey) ? currentKey : '');
+    setJustSaved(false);
+  }, [currentKey]);
 
   if (!activePlan) {
     return null;
@@ -105,6 +118,16 @@ export default function ItineraryViewer({
     ['travel', 'Drives within your limit'],
     ['dietary', 'Dietary needs met'],
   ];
+
+  const saved = savedKey === currentKey;
+  const anyEstimate = stops.some((s) => s.venue.cost_estimated);
+  const handleSave = () => {
+    if (saved) return;
+    if (saveDate(activePlan, date)) {
+      setSavedKey(currentKey);
+      setJustSaved(true);
+    }
+  };
 
   const handleShare = async () => {
     const text = shareText(stops, date, activePlan.total_cost, start);
@@ -245,8 +268,19 @@ export default function ItineraryViewer({
                             {stop.venue.area}
                             {stop.travel_from_prev_min > 0 && ` · ${stop.travel_from_prev_min} min drive (${stop.distance_from_prev_km} km)`}
                           </p>
+                          {stop.venue.verified === false && (
+                            <p className="mt-1.5 text-xs text-ink-3">
+                              From{' '}
+                              <a href={stop.venue.source_url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-ink-2">
+                                OpenStreetMap
+                              </a>
+                              . Not checked by us yet{stop.venue.hours_estimated ? ', hours are daylight only' : ''}.
+                            </p>
+                          )}
                         </div>
-                        <p className="shrink-0 font-serif text-lg">{stop.cost > 0 ? inr(stop.cost) : 'Free'}</p>
+                        <p className="shrink-0 text-right font-serif text-lg">
+                          {stop.cost > 0 ? `${stop.venue.cost_estimated ? 'about ' : ''}${inr(stop.cost)}` : 'Free'}
+                        </p>
                       </div>
 
                       {stop.why_picked && (
@@ -260,6 +294,12 @@ export default function ItineraryViewer({
                             : 'No backup that fits every limit'}
                         </p>
                         <div className="flex flex-wrap gap-2">
+                          {!isSurprise && canBook(stop.slot) && (
+                            <button type="button" onClick={() => setBookStop(stop)} className="dp-btn-quiet px-3.5 text-sm">
+                              <Ticket size={16} strokeWidth={1.5} aria-hidden="true" />
+                              Book a table
+                            </button>
+                          )}
                           {!isSurprise && (
                             <a
                               href={directionsTo(stop.venue)}
@@ -324,6 +364,9 @@ export default function ItineraryViewer({
                 );
               })}
             </ul>
+            {anyEstimate && (
+              <p className="mt-3 text-xs leading-relaxed text-ink-3">Stops marked &ldquo;about&rdquo; use a typical price for that kind of place.</p>
+            )}
           </div>
 
           {(liveWeather || liveRoutes) && (
@@ -369,7 +412,17 @@ export default function ItineraryViewer({
               <BedDouble size={16} strokeWidth={1.5} aria-hidden="true" />
               Stay nearby
             </button>
-            <button type="button" onClick={onRateClick} className="dp-btn-quiet col-span-2 text-sm lg:col-span-1">
+            <button
+              type="button"
+              onClick={handleSave}
+              aria-pressed={saved}
+              className={`dp-btn relative border text-sm ${saved ? 'border-sage/60 bg-well text-ink' : 'border-line bg-paper text-ink-2 hover:border-ink-3'}`}
+            >
+              {saved ? <Check size={16} strokeWidth={1.5} className="text-sage" aria-hidden="true" /> : <BookmarkPlus size={16} strokeWidth={1.5} aria-hidden="true" />}
+              {saved ? 'In our dates' : 'Save to our dates'}
+              {justSaved && <SavedPin />}
+            </button>
+            <button type="button" onClick={onRateClick} className="dp-btn-quiet text-sm">
               <Star size={16} strokeWidth={1.5} aria-hidden="true" />
               Rate this date
             </button>
@@ -392,6 +445,7 @@ export default function ItineraryViewer({
           )}
         </aside>
       </div>
+      {bookStop && <BookTableSheet stop={bookStop} onClose={() => setBookStop(null)} />}
     </div>
   );
 }

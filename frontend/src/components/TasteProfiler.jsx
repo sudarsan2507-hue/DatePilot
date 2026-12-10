@@ -102,8 +102,13 @@ export default function TasteProfiler({ sessionToken, partnerLabel, onTasteExtra
   );
 
   const uploadPanel = (title, body, accept, idleLabel) => (
-    <div className="rounded-lg border border-dashed border-line bg-well px-5 py-10 text-center">
-      <Upload size={24} strokeWidth={1.5} className="mx-auto text-ink-3" aria-hidden="true" />
+    <div
+      className="dp-drop rounded-lg border border-dashed border-line bg-well px-5 py-10 text-center transition-colors [&.is-over]:border-accent-soft"
+      onDragEnter={(e) => e.currentTarget.classList.add('is-over')}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('is-over'); }}
+      onDrop={(e) => e.currentTarget.classList.remove('is-over')}
+    >
+      <Upload size={24} strokeWidth={1.5} className="dp-drop-icon mx-auto text-ink-3" aria-hidden="true" />
       <h3 className="mt-4 text-xl">{title}</h3>
       <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-ink-2">{body}</p>
       <label className={`dp-btn-primary mt-6 cursor-pointer ${loading ? 'pointer-events-none opacity-50' : ''}`}>

@@ -227,6 +227,11 @@ class Venue(BaseModel):
     image_url: Optional[str] = None
     image_page: Optional[str] = None     # Commons file page: author and licence
     image_kind: Optional[str] = None     # "place" (the venue itself) or "representative"
+    # OpenStreetMap venues fill gaps: real places, but nobody has checked them by hand.
+    verified: bool = True
+    source: str = "curated"              # "curated" or "openstreetmap"
+    cost_estimated: bool = False         # price is a rough guess for this kind of place
+    hours_estimated: bool = False        # daylight hours assumed (parks, beaches)
 
 
 # ── Plan ─────────────────────────────────────────────────────────────────────
