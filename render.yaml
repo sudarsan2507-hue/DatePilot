@@ -11,14 +11,17 @@ services:
     envVars:
       - key: CORS_ORIGINS
         value: https://datepilot.onrender.com
-      - key: OLLAMA_BASE_URL
-        # Point to a hosted open-weight endpoint (e.g. Groq or OpenRouter that
-        # accepts /v1/chat/completions), or leave as localhost for local dev
-        value: https://api.groq.com/openai/v1
+      # Planning never needs a model. "none" uses the built-in templates.
+      # To get AI-written text, set TEXT_MODEL to "cloud" and fill in an
+      # OpenAI-compatible endpoint, key and a model name it serves.
+      - key: TEXT_MODEL
+        value: none
+      - key: OPENAI_BASE_URL
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
       - key: LLM_MODEL
-        value: gemma2-9b-it
-      - key: VISION_MODEL
-        value: llava-v1.5-7b-4096-preview
+        sync: false
       - key: SECRET_KEY
         generateValue: true
 

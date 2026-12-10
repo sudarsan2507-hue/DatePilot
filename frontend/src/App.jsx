@@ -17,6 +17,7 @@ import { SideArtLeft, SideArtRight } from './components/SideScenes';
 import { GutterKolam, GutterPetals } from './components/motion/GutterArt';
 import TwoDotsMeet from './components/motion/TwoDotsMeet';
 import IntroOverlay from './components/IntroOverlay';
+import { DEMO_MODE } from './lib/features';
 import { markIntroPlayed, shouldPlayIntroOnLoad, watchSessionTimeout } from './lib/introSession';
 
 export default function App() {
@@ -467,7 +468,7 @@ export default function App() {
 
           <div className="flex items-center gap-2">
             {/* Demo shortcut: preview the partner's private side on this device */}
-            {mode === 'together' && tokenA && tokenB && activePartner === 'a' && (
+            {DEMO_MODE && mode === 'together' && tokenA && tokenB && activePartner === 'a' && (
               <button type="button" onClick={handleSwitchToPartnerB} className="dp-btn-quiet px-3 text-sm">
                 <Users size={18} strokeWidth={1.5} aria-hidden="true" />
                 <span className="hidden sm:inline">See partner&rsquo;s side</span>
@@ -649,7 +650,7 @@ export default function App() {
           <div className="dp-screen mx-auto max-w-2xl space-y-4">
             <PartnerInvite
               tokenB={tokenB}
-              onSwitchToPartnerB={handleSwitchToPartnerB}
+              onSwitchToPartnerB={DEMO_MODE ? handleSwitchToPartnerB : undefined}
             />
             {(confirmedCardA || session?.my_taste_submitted) && (
               <div className="text-center">

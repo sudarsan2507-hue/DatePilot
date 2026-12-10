@@ -48,7 +48,9 @@ npm run build
 
 ## Deploy on Render
 
-The root `render.yaml` creates a FastAPI web service and a Vite static site in Render's Singapore region. Set `OPENAI_BASE_URL` and `OPENAI_API_KEY` during Blueprint creation to use a hosted Gemma-compatible endpoint. Without an available model endpoint, deterministic fallbacks keep the demo functional.
+The root `render.yaml` creates a FastAPI web service and a Vite static site in Render's Singapore region. The backend starts with `TEXT_MODEL=none`, so it uses the built-in templates and needs no model. To use a hosted Gemma-compatible endpoint, fill in `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `LLM_MODEL` during Blueprint creation and change `TEXT_MODEL` to `cloud`.
+
+The "See partner's side" shortcut, which shows Partner B's private answers on Partner A's device, is hidden by default. Set `VITE_DEMO_MODE=true` on the static site to turn it on for a one-device demo.
 
 The free Render filesystem is ephemeral, so SQLite data can reset after a restart or redeploy. This is acceptable for the hackathon demo; attach a persistent disk and change `DB_PATH` for longer-lived use.
 
