@@ -5,7 +5,7 @@ import './motion.css'
 // Left: a kolam that slowly draws itself. Right: jasmine petals drifting down.
 // Both are decorative only (aria-hidden) and stick near the top while the card scrolls.
 
-const ACCENT = '#a65d45'
+const ACCENT = '#9c5741'
 const SAND = '#d7bca0'
 
 // ---------- kolam ----------

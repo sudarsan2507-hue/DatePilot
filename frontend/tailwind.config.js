@@ -14,7 +14,7 @@ export default {
         line: '#ded5c8',
         well: '#f9f6f0',
         ink: { DEFAULT: '#2b211c', deep: '#1c1512', 2: '#4f4038', 3: '#6f5f54' },
-        accent: { DEFAULT: '#8f4935', deep: '#763c2d', soft: '#a65d45' },
+        accent: { DEFAULT: '#8f4935', deep: '#763c2d', soft: '#9c5741' },
         sage: '#7f8a70',
       },
       fontFamily: {

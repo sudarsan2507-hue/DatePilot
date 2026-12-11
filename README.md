@@ -49,6 +49,17 @@ DatePilot optionally enriches a generated plan with free public services:
 
 These integrations require no API keys and use short timeouts so a provider outage never blocks planning.
 
+## Check venue locations
+
+```powershell
+Set-Location backend
+python scripts/fix_venue_locations.py          # report
+python scripts/fix_venue_locations.py --apply  # fix positions in data/venues.json
+```
+
+Looks up every hand-picked venue on OpenStreetMap and moves any that are more than 150 m off.
+Venues it can't find are listed so they can be checked by hand.
+
 ## More venues from OpenStreetMap
 
 The hand-checked list in `backend/data/venues.json` is small. To add real places from

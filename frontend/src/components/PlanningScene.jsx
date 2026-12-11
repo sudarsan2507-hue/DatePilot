@@ -41,7 +41,7 @@ export default function PlanningScene() {
           pathLength="1"
           d="M28 96 C 60 96, 80 46, 112 46 S 170 88, 200 88 S 260 38, 290 38"
           fill="none"
-          stroke="#a65d45"
+          stroke="#9c5741"
           strokeWidth="2.5"
           strokeLinecap="round"
         />

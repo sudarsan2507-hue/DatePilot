@@ -18,7 +18,7 @@ export default function PartnerWaiting({ size = 96, className = '' }) {
         <g className="dp-breathe">
           <g className="dp-orbit">
             {/* you */}
-            <circle cx="48" cy="18" r="5.5" fill="#a65d45" />
+            <circle cx="48" cy="18" r="5.5" fill="#9c5741" />
             {/* partner, with pulse */}
             <circle cx="48" cy="78" r="5.5" fill="#7f8a70" className="dp-halo" />
             <circle cx="48" cy="78" r="5.5" fill="#7f8a70" />

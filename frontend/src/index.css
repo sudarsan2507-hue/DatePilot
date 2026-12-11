@@ -17,7 +17,7 @@
   button, a, input, select, textarea {
     transition: background-color 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out;
   }
-  :focus-visible { outline: 2px solid #a65d45; outline-offset: 3px; }
+  :focus-visible { outline: 2px solid #9c5741; outline-offset: 3px; }
 }
 
 @layer components {
@@ -28,7 +28,7 @@
   .dp-field {
     @apply w-full min-h-11 px-4 bg-well border border-line rounded-xl text-base md:text-[15px] text-ink;
   }
-  .dp-field:focus { @apply outline-none border-accent-soft; box-shadow: 0 0 0 3px rgb(166 93 69 / 0.15); }
+  .dp-field:focus { @apply outline-none border-accent-soft; box-shadow: 0 0 0 3px rgb(156 87 65 / 0.15); }
 
   /* Buttons: pills. Primary is solid ink; terracotta is kept for accents, not every CTA. */
   .dp-btn {
@@ -115,19 +115,17 @@
 .leaflet-container { font-family: inherit; background: #f4f0e8; }
 .leaflet-container.leaflet-touch .leaflet-bar a, .leaflet-container .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; font-size: 20px; color: #382a22; }
 .leaflet-bar { border-radius: 8px !important; border: 1px solid #ded5c8 !important; box-shadow: none !important; overflow: hidden; }
-.map-tiles { filter: grayscale(.55) sepia(.3) saturate(.9) brightness(1.04) contrast(.95); }
+/* Light basemap, warmed just slightly to sit on cream (no sepia: it read as an old scroll). */
+.map-tiles { filter: saturate(.85) sepia(.06); }
+.map-label { display: block; box-sizing: border-box; height: 24px; padding: 0 9px; border-radius: 6px; background: rgb(255 253 249 / .96); border: 1px solid #ded5c8; color: #2b211c; font: 500 12px/22px system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 3px rgb(43 33 28 / .12); pointer-events: none; }
 .map-pin { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #8f4935; color: #fff; font: 600 13px/1 system-ui, sans-serif; border: 2px solid #fffdf9; box-shadow: 0 2px 6px rgb(56 42 34 / .25); animation: pin-in 300ms ease-out backwards; }
 .map-start { display: block; width: 16px; height: 16px; border-radius: 50%; background: #fffdf9; border: 3px solid #382a22; box-shadow: 0 1px 4px rgb(56 42 34 / .3); }
-.map-route { stroke-dasharray: 4000; stroke-dashoffset: 4000; animation: map-draw 1.8s cubic-bezier(.2,.7,.2,1) 200ms forwards; }
-.map-route[stroke-dasharray="6 8"] { stroke-dashoffset: 0; animation: none; }
-@keyframes map-draw { to { stroke-dashoffset: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .reveal { opacity: 1; transform: none; }
   .tilt { transform: none !important; }
   .route-path { stroke-dashoffset: 0; }
-  .map-route { stroke-dashoffset: 0; }
   .hero-birds { display: none; }
   .scene-fade { transition: none; }
 }

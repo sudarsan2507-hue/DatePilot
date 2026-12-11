@@ -28,12 +28,12 @@ export default function TwoDotsMeet({ className = '' }) {
               <path d={right} pathLength="1" className="dp-trail" stroke="#fff" strokeWidth="6" />
             </mask>
             <g mask={`url(#dp-trail-${uid})`} strokeWidth="1.6" strokeDasharray="0.1 5" strokeLinecap="round">
-              <path d={left} stroke="#a65d45" />
+              <path d={left} stroke="#9c5741" />
               <path d={right} stroke="#7f8a70" />
             </g>
 
             <g className="dp-meet-l">
-              <circle cx="54" cy="38" r="5" fill="#a65d45" />
+              <circle cx="54" cy="38" r="5" fill="#9c5741" />
             </g>
             <g className="dp-meet-r">
               <circle cx="66" cy="38" r="5" fill="#7f8a70" />
