@@ -2,7 +2,8 @@ import os
 from sqlalchemy import inspect, text
 from sqlmodel import SQLModel, create_engine
 
-DB_PATH = os.getenv("DB_PATH", "datepilot.db")
+# Vercel (and other serverless hosts) only allow writes under /tmp.
+DB_PATH = os.getenv("DB_PATH") or ("/tmp/datepilot.db" if os.getenv("VERCEL") else "datepilot.db")
 DATABASE_URL = f"sqlite:///{DB_PATH}"
 
 engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})

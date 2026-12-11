@@ -11,6 +11,10 @@ from app.routers import sessions, taste, plan, memory_router, live_data, quick
 load_dotenv()
 
 
+# Serverless hosts may skip the lifespan hook, so make sure the tables exist at import too.
+create_db_and_tables()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     create_db_and_tables()
