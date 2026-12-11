@@ -1,6 +1,6 @@
 # DatePilot / DateOptimizer
 
-**Live demo:** [datepilot.onrender.com](https://datepilot.onrender.com) (free Render tier, so the first load can take up to a minute while it wakes up)
+**Live demo:** [datepilot-drab.vercel.app](https://datepilot-drab.vercel.app) (frontend and API both on Vercel; API at [datepilot-api.vercel.app](https://datepilot-api.vercel.app/docs))
 
 DatePilot plans a date you'll both enjoy. Each partner answers privately, the app keeps only what you share, and it builds a real, constraint-checked day for two. Partner A chooses a supported city and starting locality; each partner then submits preferences privately, and the application reveals only their overlap. An open-weight model extracts taste and writes explanations, while deterministic Python enforces city boundaries, budget, opening hours, dietary rules, travel limits, and the requested time window.
 
