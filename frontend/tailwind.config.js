@@ -16,6 +16,8 @@ export default {
         ink: { DEFAULT: '#2b211c', deep: '#1c1512', 2: '#4f4038', 3: '#6f5f54' },
         accent: { DEFAULT: '#8f4935', deep: '#763c2d', soft: '#9c5741' },
         sage: '#7f8a70',
+        // Marigold: only for happy moments (rating stamp, stars, saved pin, arriving at a stop).
+        marigold: { DEFAULT: '#e9a23b', deep: '#b26f10' },
       },
       fontFamily: {
         serif: ['Georgia', 'Cambria', 'serif'],

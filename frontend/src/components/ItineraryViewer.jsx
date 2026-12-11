@@ -419,9 +419,9 @@ export default function ItineraryViewer({
               type="button"
               onClick={handleSave}
               aria-pressed={saved}
-              className={`dp-btn relative border text-sm ${saved ? 'border-sage/60 bg-well text-ink' : 'border-line bg-paper text-ink-2 hover:border-ink-3'}`}
+              className={`dp-btn relative border text-sm ${saved ? 'border-marigold/70 bg-well text-ink' : 'border-line bg-paper text-ink-2 hover:border-ink-3'}`}
             >
-              {saved ? <Check size={16} strokeWidth={1.5} className="text-sage" aria-hidden="true" /> : <BookmarkPlus size={16} strokeWidth={1.5} aria-hidden="true" />}
+              {saved ? <Check size={16} strokeWidth={1.75} className="text-marigold-deep" aria-hidden="true" /> : <BookmarkPlus size={16} strokeWidth={1.5} aria-hidden="true" />}
               {saved ? 'In our dates' : 'Save to our dates'}
               {justSaved && <SavedPin />}
             </button>

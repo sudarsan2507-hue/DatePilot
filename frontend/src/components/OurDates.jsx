@@ -29,7 +29,7 @@ function Stars({ value, onChange, label }) {
           onClick={() => onChange(value === n ? 0 : n)}
           className="dp-star grid h-11 w-8 place-items-center sm:w-9 text-ink-3 hover:text-accent"
         >
-          <Star size={18} strokeWidth={1.5} className={n <= value ? 'fill-accent-soft text-accent-soft' : ''} aria-hidden="true" />
+          <Star size={18} strokeWidth={1.5} className={n <= value ? 'fill-marigold text-marigold-deep' : ''} aria-hidden="true" />
         </button>
       ))}
     </div>
@@ -47,7 +47,7 @@ function Stub({ entry, index, onRate, onRemove }) {
         <span className="font-serif text-[44px] leading-none md:text-[52px]">{num}</span>
         <span className="mt-1 text-xs text-ink-3">{month}</span>
         {entry.rating > 0 && (
-          <span key={entry.rating} className="dp-stamp absolute -right-3 bottom-3 grid h-11 w-11 place-items-center rounded-full border-[1.5px] border-accent/70 bg-paper/80 font-serif text-sm text-accent" aria-hidden="true">
+          <span key={entry.rating} className="dp-stamp absolute -right-3 bottom-3 grid h-11 w-11 place-items-center rounded-full bg-marigold font-serif text-sm text-ink shadow-sm" aria-hidden="true">
             {entry.rating}/5
           </span>
         )}
