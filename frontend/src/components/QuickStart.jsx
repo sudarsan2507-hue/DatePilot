@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronDown, Coffee, Heart, Palette, Sparkles, Trees, Utensils } from 'lucide-react';
-import { CITIES, CITY_AREAS, localISO } from '../lib/places';
+import { CITIES, localISO } from '../lib/places';
+import StartPointField from './StartPointField';
 
 const BUDGETS = [500, 1000, 2000, 3500];
 
@@ -205,15 +206,7 @@ export default function QuickStart({ onPlan, onPlanTogether }) {
                 <label htmlFor="dp-q-start" className="dp-label">Start at</label>
                 <input id="dp-q-start" type="time" min="06:00" max="21:59" value={timeStart} onChange={(e) => setTimeStart(e.target.value)} className="dp-field" />
               </div>
-              <div>
-                <label htmlFor="dp-q-area" className="dp-label">Starting from</label>
-                <select id="dp-q-area" value={startArea} onChange={(e) => setStartArea(e.target.value)} className="dp-field">
-                  <option value={CITY_CENTRE}>{CITY_CENTRE}</option>
-                  {CITY_AREAS[city].map((a) => (
-                    <option key={a} value={a}>{a}</option>
-                  ))}
-                </select>
-              </div>
+              <StartPointField id="dp-q-area" city={city} value={startArea} onChange={setStartArea} extraOptions={[CITY_CENTRE]} />
             </div>
           </details>
 

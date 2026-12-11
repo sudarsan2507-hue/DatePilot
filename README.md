@@ -131,9 +131,10 @@ DatePilot runs as two Vercel projects from this one repo. Every push to `main` r
 | `datepilot-api` | `backend` | FastAPI | `TEXT_MODEL=none` |
 | `datepilot` | `frontend` | Vite | `VITE_API_URL=https://datepilot-api.vercel.app` |
 
-- On Vercel the API keeps SQLite in `/tmp` (set automatically). That data isn't shared between
-  requests, so quick solo plans work but "plan together" invite links can lose their session.
-  Use a hosted database for those.
+- **Database:** connect a free Neon Postgres to `datepilot-api` (Vercel dashboard → Storage →
+  Create Database → Neon). Vercel adds `POSTGRES_URL` / `DATABASE_URL`, and the API uses it
+  automatically, so "plan together" invite links work across requests. Without it the API falls
+  back to SQLite in `/tmp`, where invite links can lose their session.
 - Set `CORS_ORIGINS` on the API to the frontend URL to accept calls from your site only.
 - The "See partner's side" shortcut, which shows Partner B's private answers on Partner A's
   device, is hidden by default. Set `VITE_DEMO_MODE=true` on the frontend for a one-device demo.

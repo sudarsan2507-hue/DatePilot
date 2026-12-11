@@ -7,6 +7,7 @@ and returns top-3 plans with ranked backup venues and constraint checks.
 from __future__ import annotations
 import json
 import math
+import re
 import os
 import itertools
 from functools import lru_cache
@@ -52,12 +53,27 @@ CITY_CENTERS = {
 }
 
 
+# A start can be an exact spot: "My location @13.04180,80.23410" (from the browser's
+# location or a dropped pin). It must be in or near the chosen city.
+_EXACT_START = re.compile(r"@\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$")
+MAX_START_FROM_CENTRE_KM = 45
+
+
+def start_label(area: str) -> str:
+    """What to show for a start: "My location @13.04,80.23" -> "My location"."""
+    return _EXACT_START.sub("", area).strip() or "Your start point"
+
+
 def start_coordinates(city: str, area: str) -> tuple[float, float]:
     city_key = city.strip().lower()
-    return TAMIL_NADU_LOCATIONS.get(city_key, {}).get(
-        area.strip().lower(),
-        CITY_CENTERS.get(city_key, CITY_CENTERS["chennai"]),
-    )
+    centre = CITY_CENTERS.get(city_key, CITY_CENTERS["chennai"])
+    exact = _EXACT_START.search(area)
+    if exact:
+        spot = (float(exact.group(1)), float(exact.group(2)))
+        if haversine_km(spot[0], spot[1], centre[0], centre[1]) <= MAX_START_FROM_CENTRE_KM:
+            return spot
+        return centre  # too far from the city to plan from; use the centre instead
+    return TAMIL_NADU_LOCATIONS.get(city_key, {}).get(area.strip().lower(), centre)
 
 DEFAULT_DURATIONS: dict[SlotType, int] = {
     SlotType.lunch: 70,

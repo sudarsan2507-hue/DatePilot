@@ -8,3 +8,4 @@ aiofiles==24.1.0
 pillow==11.0.0
 haversine==2.8.1
 python-dotenv==1.0.1
+psycopg[binary]==3.2.13

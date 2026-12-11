@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { placeLabels, spreadPins } from '../lib/mapLayout';
@@ -68,11 +68,16 @@ function along(path, t) {
  * Pins that sit on top of each other are fanned out (with a thin line to the true spot),
  * and each name label goes to whichever side of its pin has the most open space.
  */
-export default function RouteMap({ stops, routes, onStopReached }) {
+const RouteMap = forwardRef(function RouteMap({ stops, routes, onStopReached, onPinClick }, ref) {
   const containerRef = useRef(null);
   // Kept in a ref so a new callback from the parent doesn't restart the journey.
   const reachedRef = useRef(onStopReached);
   reachedRef.current = onStopReached;
+  const pinClickRef = useRef(onPinClick);
+  pinClickRef.current = onPinClick;
+  // Lets the stop list fly the map to a stop: ref.current.focus(index).
+  const apiRef = useRef({ focus: () => {} });
+  useImperativeHandle(ref, () => ({ focus: (i) => apiRef.current.focus(i) }), []);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -135,8 +140,10 @@ export default function RouteMap({ stops, routes, onStopReached }) {
     // Pins, leader lines and labels are redrawn whenever the zoom changes.
     const overlay = L.layerGroup().addTo(map);
 
+    let pins = {};
     const draw = () => {
       overlay.clearLayers();
+      pins = {};
       const size = map.getSize();
       const truePts = placed.map((p) => map.latLngToContainerPoint(p.latlng));
       const shown = spreadPins(truePts.map((pt) => ({ x: pt.x, y: pt.y })), 28);
@@ -149,11 +156,13 @@ export default function RouteMap({ stops, routes, onStopReached }) {
           L.circleMarker(p.latlng, { radius: 3, color: '#2b211c', weight: 1, fillColor: '#fffdf9', fillOpacity: 1, interactive: false }).addTo(overlay);
         }
         const state = p.i > reached ? ' is-waiting' : p.i === arriving ? ' is-arriving' : '';
-        L.marker(latlng, {
+        const pin = L.marker(latlng, {
           icon: L.divIcon({ className: '', html: `<span class="map-pin${state}">${p.i + 1}</span>`, iconSize: [30, 30], iconAnchor: [15, 15] }),
-          title: p.stop.venue.name,
+          title: `${p.stop.venue.name}: show in the list`,
           riseOnHover: true,
         }).bindTooltip(`${p.i + 1}. ${p.stop.venue.name} · ${p.stop.arrival_time}`).addTo(overlay);
+        pin.on('click', () => pinClickRef.current?.(p.i));
+        pins[p.i] = pin;
       });
 
       // Everything a label should keep clear of: other pins, the start, the route.
@@ -204,6 +213,15 @@ export default function RouteMap({ stops, routes, onStopReached }) {
     }
     draw();
     map.on('zoomend resize', draw);
+
+    // From the stop list: fly to the stop and show its name.
+    apiRef.current.focus = (i) => {
+      const p = placed.find((q) => q.i === i);
+      if (!p) return;
+      const zoom = Math.max(map.getZoom(), 15);
+      map.flyTo(p.latlng, zoom, { duration: reducedMotion() ? 0 : 0.8 });
+      map.once('moveend', () => pins[i]?.openTooltip());
+    };
 
     // ── The journey ──────────────────────────────────────────────
     let frame = 0;
@@ -304,4 +322,6 @@ export default function RouteMap({ stops, routes, onStopReached }) {
       aria-label={`Map of the route: ${stops.map((s, i) => `${i + 1}. ${s.venue.name}`).join(', ')}`}
     />
   );
-}
+});
+
+export default RouteMap;

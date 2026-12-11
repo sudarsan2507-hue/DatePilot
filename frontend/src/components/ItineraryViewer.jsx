@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useCountUp } from '../lib/motion';
 import { directionsTo, downloadCalendar, fullRouteUrl, shareText } from '../lib/dayTools';
 import RouteMap from './RouteMap';
@@ -7,8 +7,9 @@ import BookTableSheet from './BookTableSheet';
 import SavedPin from './motion/SavedPin';
 import { canBook } from '../lib/booking';
 import { isSaved, planKey, saveDate } from '../lib/memories';
+import { shareCard } from '../lib/shareCard';
 import {
-  ArrowUpRight, BedDouble, BookmarkPlus, CalendarPlus, Car, Check, CloudSun, Coffee, MapPin, Navigation,
+  ArrowUpRight, BedDouble, BookmarkPlus, Image as ImageIcon, CalendarPlus, Car, Check, CloudSun, Coffee, MapPin, Navigation,
   Palette, RefreshCw, Share2, Sparkles, Star, Sunset, Ticket, Umbrella, Utensils, Wine, X,
 } from 'lucide-react';
 
@@ -86,8 +87,24 @@ export default function ItineraryViewer({
   const [showStaySuggestion, setShowStaySuggestion] = useState(false);
   const [shared, setShared] = useState(false);
   const [bookStop, setBookStop] = useState(null);
+  const [cardState, setCardState] = useState('');
   const [savedKey, setSavedKey] = useState('');
   const [justSaved, setJustSaved] = useState(false);
+  // Map <-> list: a card's "On the map" flies the map there; a pin scrolls to its card.
+  const mapRef = useRef(null);
+  const mapBoxRef = useRef(null);
+  const stopRefs = useRef([]);
+  const showOnMap = (i) => {
+    const box = mapBoxRef.current?.getBoundingClientRect();
+    const visible = box && box.top >= 0 && box.bottom <= window.innerHeight;
+    if (!visible) mapBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    window.setTimeout(() => mapRef.current?.focus(i), visible ? 0 : 450);
+  };
+  const showInList = (i) => {
+    stopRefs.current[i]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setReachedStop(i);
+  };
+
   // The stop the map's traveller just reached; its card lights up for a moment.
   const [reachedStop, setReachedStop] = useState(-1);
   useEffect(() => {
@@ -135,6 +152,17 @@ export default function ItineraryViewer({
     }
   };
 
+  const handleShareCard = async () => {
+    setCardState('making');
+    try {
+      const result = await shareCard(activePlan, date, isSurprise);
+      setCardState(result === 'downloaded' ? 'saved' : '');
+      if (result === 'downloaded') window.setTimeout(() => setCardState(''), 2500);
+    } catch {
+      setCardState('');
+    }
+  };
+
   const handleShare = async () => {
     const text = shareText(stops, date, activePlan.total_cost, start);
     try {
@@ -159,27 +187,68 @@ export default function ItineraryViewer({
           lines={['Writing your day', 'Checking every time and price', 'Almost there']}
         />
       )}
-      <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div>
-          <p className="dp-eyebrow">Your day</p>
-          <h2 className="mt-2 text-3xl leading-tight md:text-4xl">Three ways to spend it</h2>
-        </div>
-        <div role="tablist" aria-label="Plans" className="grid grid-cols-3 gap-1 rounded-lg border border-line bg-well p-1 md:w-[420px]">
-          {plans.map((_, idx) => (
+      <div className="mb-4">
+        <p className="dp-eyebrow">Your day</p>
+        <h2 className="mt-2 text-3xl leading-tight md:text-4xl">Three ways to spend it</h2>
+      </div>
+
+      {/* Compare the plans side by side; each card is a tab. Swipe on phones. */}
+      <div
+        role="tablist"
+        aria-label="Compare plans"
+        className="-mx-4 mb-8 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-3 md:overflow-visible md:px-0"
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+          e.preventDefault();
+          const next = (selectedPlanIndex + (e.key === 'ArrowRight' ? 1 : plans.length - 1)) % plans.length;
+          onSelectPlan(next);
+          e.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus();
+        }}
+      >
+        {plans.map((plan, idx) => {
+          const selected = selectedPlanIndex === idx;
+          const minCost = Math.min(...plans.map((p) => p.total_cost));
+          const minDrive = Math.min(...plans.map((p) => p.total_travel_min));
+          const notes = [
+            plans.length > 1 && plan.total_cost === minCost && plans.filter((p) => p.total_cost === minCost).length === 1 && 'Lowest cost',
+            plans.length > 1 && plan.total_travel_min === minDrive && plans.filter((p) => p.total_travel_min === minDrive).length === 1 && 'Least driving',
+          ].filter(Boolean);
+          const surprise = plan.stops.every((st) => !st.venue.lat && !st.venue.lng);
+          return (
             <button
               key={idx}
               type="button"
               role="tab"
-              aria-selected={selectedPlanIndex === idx}
+              aria-selected={selected}
+              tabIndex={selected ? 0 : -1}
               onClick={() => onSelectPlan(idx)}
-              className={`min-h-11 rounded-md px-2 text-sm ${
-                selectedPlanIndex === idx ? 'bg-paper text-ink shadow-sm' : 'text-ink-3 hover:text-ink-2'
+              className={`plan-card group relative flex w-[78%] shrink-0 snap-start flex-col rounded-xl border p-4 text-left md:w-auto ${
+                selected ? 'border-ink bg-paper shadow-sm' : 'border-line bg-paper/60 hover:border-ink-3'
               }`}
             >
-              {labels[idx] || `Plan ${idx + 1}`}
+              <span className="flex items-center justify-between gap-2">
+                <span className={`text-sm ${selected ? 'text-ink' : 'text-ink-2'}`}>{labels[idx] || `Plan ${idx + 1}`}</span>
+                {selected && <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />}
+              </span>
+              <span className="mt-2 font-serif text-3xl leading-none tabular-nums">{inr(plan.total_cost)}</span>
+              <span className="mt-1.5 text-sm text-ink-3">
+                {plan.stops.length} stops · {plan.total_travel_min} min driving
+              </span>
+              <span className="mt-3 line-clamp-2 text-sm leading-snug text-ink-2">
+                {surprise ? 'A surprise route' : plan.stops.map((st) => st.venue.name).join(' → ')}
+              </span>
+              {notes.length > 0 && (
+                <span className="mt-3 flex flex-wrap gap-1.5">
+                  {notes.map((n) => (
+                    <span key={n} className="inline-flex items-center gap-1 rounded-full bg-well px-2 py-0.5 text-xs text-ink-2">
+                      <span className="h-1.5 w-1.5 rounded-full bg-marigold" aria-hidden="true" />{n}
+                    </span>
+                  ))}
+                </span>
+              )}
             </button>
-          ))}
-        </div>
+          );
+        })}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_320px] lg:items-start">
@@ -212,23 +281,23 @@ export default function ItineraryViewer({
           )}
 
           {!isSurprise && (
-            <section className="reveal dp-card p-4 md:p-5" aria-labelledby="dp-route-title">
+            <section ref={mapBoxRef} className="reveal dp-card p-4 md:p-5" aria-labelledby="dp-route-title">
               <div className="mb-3 flex items-baseline justify-between gap-3">
                 <h3 id="dp-route-title" className="text-xl">Your route</h3>
                 <p className="text-sm text-ink-3">
                   {stops.length} stops · {activePlan.total_travel_min} min driving
                 </p>
               </div>
-              <RouteMap key={`${selectedPlanIndex}-${rainModeActive}`} stops={stops} routes={rainModeActive ? null : liveRoutes} onStopReached={setReachedStop} />
+              <RouteMap ref={mapRef} key={`${selectedPlanIndex}-${rainModeActive}`} stops={stops} routes={rainModeActive ? null : liveRoutes} onStopReached={setReachedStop} onPinClick={showInList} />
               {!liveRoutes && !rainModeActive && (
                 <p className="mt-2 text-xs text-ink-3">Loading road directions…</p>
               )}
-              <div className="mt-4 grid gap-2 sm:grid-cols-3">
+              <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
                 <a
                   href={fullRouteUrl(stops, start)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="dp-btn-primary text-sm"
+                  className="dp-btn-primary col-span-2 text-sm lg:col-span-1"
                 >
                   <Navigation size={16} strokeWidth={1.5} aria-hidden="true" />
                   Start navigation
@@ -239,7 +308,11 @@ export default function ItineraryViewer({
                 </button>
                 <button type="button" onClick={handleShare} className="dp-btn-quiet text-sm">
                   {shared ? <Check size={16} strokeWidth={1.5} aria-hidden="true" /> : <Share2 size={16} strokeWidth={1.5} aria-hidden="true" />}
-                  {shared ? 'Copied' : 'Share plan'}
+                  {shared ? 'Copied' : 'Share link'}
+                </button>
+                <button type="button" onClick={handleShareCard} disabled={cardState === 'making'} className="dp-btn-quiet col-span-2 text-sm lg:col-span-1">
+                  {cardState === 'saved' ? <Check size={16} strokeWidth={1.5} aria-hidden="true" /> : <ImageIcon size={16} strokeWidth={1.5} aria-hidden="true" />}
+                  {cardState === 'making' ? 'Making picture…' : cardState === 'saved' ? 'Picture saved' : 'Share as picture'}
                 </button>
               </div>
             </section>
@@ -250,7 +323,7 @@ export default function ItineraryViewer({
             {stops.map((stop, stopIdx) => {
               const Icon = SLOT_ICONS[stop.slot] || MapPin;
               return (
-                <li key={`${stop.slot}-${stop.venue.id}`} className={`reveal dp-card lift relative p-4 md:p-5 ${reachedStop === stopIdx ? 'is-reached' : ''}`}>
+                <li ref={(el) => { stopRefs.current[stopIdx] = el; }} key={`${stop.slot}-${stop.venue.id}`} className={`reveal dp-card lift relative p-4 md:p-5 ${reachedStop === stopIdx ? 'is-reached' : ''}`}>
                   <span className={`timeline-dot absolute -left-[20px] top-6 h-[11px] w-[11px] rounded-full border-2 border-cream bg-accent-soft md:-left-[24px] ${reachedStop === stopIdx ? 'is-reached' : ''}`} aria-hidden="true" />
                   <StopPhoto venue={stop.venue} />
                   <div className="flex gap-4">
@@ -301,6 +374,12 @@ export default function ItineraryViewer({
                             <button type="button" onClick={() => setBookStop(stop)} className="dp-btn-quiet px-3.5 text-sm">
                               <Ticket size={16} strokeWidth={1.5} aria-hidden="true" />
                               Book a table
+                            </button>
+                          )}
+                          {!isSurprise && (
+                            <button type="button" onClick={() => showOnMap(stopIdx)} className="dp-btn-quiet px-3.5 text-sm">
+                              <MapPin size={16} strokeWidth={1.5} aria-hidden="true" />
+                              On the map
                             </button>
                           )}
                           {!isSurprise && (

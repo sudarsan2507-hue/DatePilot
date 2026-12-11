@@ -19,6 +19,7 @@ from app.services.planner import (
     merge_constraints,
     apply_venue_replacement,
     start_coordinates,
+    start_label,
 )
 from app.services.writer import write_why_picked, write_itinerary
 from app.services.live_data import get_osrm_route
@@ -65,7 +66,7 @@ async def live_route_estimates(token: str, plan_index: int):
         previous = current
     return {
         "plan_index": plan_index,
-        "start": {"lat": start[0], "lng": start[1], "label": f"{row.start_area}, {row.city}"},
+        "start": {"lat": start[0], "lng": start[1], "label": f"{start_label(row.start_area)}, {row.city}"},
         "legs": legs,
         "source": "OSRM with deterministic fallback",
     }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Coffee, Palette, Sunset, Utensils, Wine } from 'lucide-react';
 import { CITY_AREAS } from '../lib/places';
+import StartPointField from './StartPointField';
 
 const SLOTS = [
   { id: 'lunch', label: 'Lunch', icon: Utensils },
@@ -120,12 +121,7 @@ export default function SessionSetup({ onSessionCreated }) {
             </select>
           </div>
           <div>
-            <label htmlFor="dp-area" className="dp-label">Starting from</label>
-            <select id="dp-area" value={startArea} onChange={(e) => setStartArea(e.target.value)} className="dp-field">
-              {CITY_AREAS[city].map((a) => (
-                <option key={a} value={a}>{a}</option>
-              ))}
-            </select>
+            <StartPointField id="dp-area" city={city} value={startArea} onChange={setStartArea} />
           </div>
         </div>
 
