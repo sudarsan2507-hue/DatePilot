@@ -119,6 +119,22 @@
 .map-tiles { filter: saturate(.85) sepia(.06); }
 .map-label { display: block; box-sizing: border-box; height: 24px; padding: 0 9px; border-radius: 6px; background: rgb(255 253 249 / .96); border: 1px solid #ded5c8; color: #2b211c; font: 500 12px/22px system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 3px rgb(43 33 28 / .12); pointer-events: none; }
 .map-pin { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #8f4935; color: #fff; font: 600 13px/1 system-ui, sans-serif; border: 2px solid #fffdf9; box-shadow: 0 2px 6px rgb(56 42 34 / .25); animation: pin-in 300ms ease-out backwards; }
+.map-pin.is-waiting, .map-label.is-waiting { opacity: 0; transform: scale(.6); }
+.map-pin.is-arriving { animation: pin-arrive 520ms cubic-bezier(.2,.7,.2,1) both; }
+.map-pin.is-arriving::after { content: ''; position: absolute; inset: -2px; border-radius: 50%; border: 2px solid #8f4935; animation: pin-ring 900ms ease-out both; pointer-events: none; }
+.map-pin { position: relative; }
+.map-label.is-arriving { animation: label-arrive 360ms ease-out 120ms both; }
+@keyframes pin-arrive { 0% { opacity: 0; transform: scale(.5); } 60% { opacity: 1; transform: scale(1.12); } 100% { transform: scale(1); } }
+@keyframes pin-ring { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(2.2); } }
+@keyframes label-arrive { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
+.map-traveller { display: block; width: 18px; height: 18px; border-radius: 50%; background: #2b211c; border: 3px solid #fffdf9; box-shadow: 0 0 0 4px rgb(143 73 53 / .25), 0 2px 6px rgb(43 33 28 / .35); }
+.map-replay { height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid #ded5c8; background: rgb(255 253 249 / .96); color: #2b211c; font: 500 13px/1 system-ui, sans-serif; cursor: pointer; box-shadow: 0 1px 3px rgb(43 33 28 / .12); }
+.map-replay:hover { background: #f9f6f0; }
+.map-replay:focus-visible { outline: 2px solid #8f4935; outline-offset: 2px; }
+.dp-card.is-reached { border-color: #9c5741; box-shadow: 0 0 0 3px rgb(156 87 65 / .14); transition: border-color 200ms ease-out, box-shadow 200ms ease-out; }
+li.dp-card.lift { transition: transform 150ms ease-out, box-shadow 600ms ease-out, border-color 600ms ease-out; }
+.timeline-dot.is-reached { animation: dot-reached 700ms ease-out both; }
+@keyframes dot-reached { 0% { transform: scale(1); } 40% { transform: scale(1.8); } 100% { transform: scale(1); } }
 .map-start { display: block; width: 16px; height: 16px; border-radius: 50%; background: #fffdf9; border: 3px solid #382a22; box-shadow: 0 1px 4px rgb(56 42 34 / .3); }
 
 @media (prefers-reduced-motion: reduce) {

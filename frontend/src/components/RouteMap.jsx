@@ -21,13 +21,58 @@ function arc(a, b, bend = 0.12) {
   return pts;
 }
 
+const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+
+/** Rough length of a path in metres, to pace the traveller. */
+function pathLength(path) {
+  let m = 0;
+  for (let i = 1; i < path.length; i += 1) {
+    const [a, b] = [path[i - 1], path[i]];
+    const k = Math.cos(((a[0] + b[0]) / 2) * (Math.PI / 180));
+    m += Math.hypot(b[0] - a[0], (b[1] - a[1]) * k) * 111_320;
+  }
+  return m;
+}
+
+/** The point a fraction t along a path, plus the path up to it. */
+function along(path, t) {
+  if (t <= 0) return { at: path[0], done: [path[0]] };
+  if (t >= 1) return { at: path[path.length - 1], done: path };
+  const seg = [];
+  let total = 0;
+  for (let i = 1; i < path.length; i += 1) {
+    const d = Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+    seg.push(d);
+    total += d;
+  }
+  let want = total * t;
+  for (let i = 0; i < seg.length; i += 1) {
+    if (want <= seg[i]) {
+      const f = seg[i] ? want / seg[i] : 0;
+      const a = path[i];
+      const b = path[i + 1];
+      const at = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+      return { at, done: [...path.slice(0, i + 1), at] };
+    }
+    want -= seg[i];
+  }
+  return { at: path[path.length - 1], done: path };
+}
+
 /**
  * Map of the day: numbered stops, the start and the route.
+ * When a plan opens, a traveller drives the route: the roads show faintly first, fill in
+ * behind it, and each stop appears as it's reached (one leg per stop, so every plan
+ * plays its own journey). "Replay route" plays it again.
  * Pins that sit on top of each other are fanned out (with a thin line to the true spot),
  * and each name label goes to whichever side of its pin has the most open space.
  */
-export default function RouteMap({ stops, routes }) {
+export default function RouteMap({ stops, routes, onStopReached }) {
   const containerRef = useRef(null);
+  // Kept in a ref so a new callback from the parent doesn't restart the journey.
+  const reachedRef = useRef(onStopReached);
+  reachedRef.current = onStopReached;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -47,24 +92,24 @@ export default function RouteMap({ stops, routes }) {
     const bounds = [];
     const routeLatLngs = [];
 
-    // Route: a pale casing under a solid line reads cleanly over streets.
-    const legs = routes?.legs || [];
-    legs.forEach((leg) => {
-      if (!leg.path?.length) return;
+    // Route: a pale casing under the line reads cleanly over streets. Each leg has a faint
+    // "road ahead" line and a solid "travelled" line that the journey fills in.
+    const legs = (routes?.legs || []).filter((leg) => leg.path?.length);
+    const legLines = legs.map((leg) => {
       const path = leg.is_road || leg.path.length > 2 ? leg.path : arc(leg.path[0], leg.path[leg.path.length - 1]);
-      L.polyline(path, { color: '#fffdf9', weight: 8, opacity: 0.9, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
-      L.polyline(path, {
+      const style = { lineCap: 'round', lineJoin: 'round', smoothFactor: 1.5, interactive: false };
+      L.polyline(path, { ...style, color: '#fffdf9', weight: 8, opacity: 0.9 }).addTo(map);
+      L.polyline(path, { ...style, color: ACCENT, weight: 3, opacity: 0.22, dashArray: leg.is_road ? null : '1 7' }).addTo(map);
+      const travelled = L.polyline([], {
+        ...style,
         color: ACCENT,
         weight: leg.is_road ? 4 : 3,
-        opacity: leg.is_road ? 0.9 : 0.7,
-        lineCap: 'round',
-        lineJoin: 'round',
+        opacity: leg.is_road ? 0.92 : 0.75,
         dashArray: leg.is_road ? null : '1 7',
-        smoothFactor: 1.5,
-        interactive: false,
       }).addTo(map);
       routeLatLngs.push(path);
       bounds.push(...path);
+      return { path, travelled, metres: pathLength(path) };
     });
 
     const start = routes?.start;
@@ -82,6 +127,11 @@ export default function RouteMap({ stops, routes }) {
       .filter((p) => p.latlng[0] || p.latlng[1]);
     placed.forEach((p) => bounds.push(p.latlng));
 
+    // Which stops have been reached so far (all of them when there's nothing to animate).
+    const animate = legLines.length > 0 && legLines.length === stops.length && !reducedMotion();
+    let reached = animate ? -1 : stops.length - 1;
+    let arriving = -1;
+
     // Pins, leader lines and labels are redrawn whenever the zoom changes.
     const overlay = L.layerGroup().addTo(map);
 
@@ -98,8 +148,9 @@ export default function RouteMap({ stops, routes }) {
           L.polyline([p.latlng, latlng], { color: '#2b211c', weight: 1, opacity: 0.5, interactive: false }).addTo(overlay);
           L.circleMarker(p.latlng, { radius: 3, color: '#2b211c', weight: 1, fillColor: '#fffdf9', fillOpacity: 1, interactive: false }).addTo(overlay);
         }
+        const state = p.i > reached ? ' is-waiting' : p.i === arriving ? ' is-arriving' : '';
         L.marker(latlng, {
-          icon: L.divIcon({ className: '', html: `<span class="map-pin">${p.i + 1}</span>`, iconSize: [30, 30], iconAnchor: [15, 15] }),
+          icon: L.divIcon({ className: '', html: `<span class="map-pin${state}">${p.i + 1}</span>`, iconSize: [30, 30], iconAnchor: [15, 15] }),
           title: p.stop.venue.name,
           riseOnHover: true,
         }).bindTooltip(`${p.i + 1}. ${p.stop.venue.name} · ${p.stop.arrival_time}`).addTo(overlay);
@@ -128,7 +179,7 @@ export default function RouteMap({ stops, routes }) {
         const s = spots[k];
         const pinLatLng = map.containerPointToLatLng([shown[k].x, shown[k].y]);
         const tag = document.createElement('span');
-        tag.className = 'map-label';
+        tag.className = `map-label${p.i > reached ? ' is-waiting' : p.i === arriving ? ' is-arriving' : ''}`;
         tag.textContent = labelText(p.i, p.stop.venue.name);
         tag.style.width = `${labels[k].w}px`;
         L.marker(pinLatLng, {
@@ -154,7 +205,92 @@ export default function RouteMap({ stops, routes }) {
     draw();
     map.on('zoomend resize', draw);
 
+    // ── The journey ──────────────────────────────────────────────
+    let frame = 0;
+    let stopped = false;
+    const traveller = L.marker(legLines[0]?.path[0] || [0, 0], {
+      icon: L.divIcon({ className: '', html: '<span class="map-traveller"></span>', iconSize: [18, 18], iconAnchor: [9, 9] }),
+      interactive: false,
+      keyboard: false,
+      zIndexOffset: 1000,
+    });
+
+    const finish = () => {
+      legLines.forEach((l) => l.travelled.setLatLngs(l.path));
+      traveller.remove();
+      reached = stops.length - 1;
+      arriving = -1;
+      draw();
+    };
+
+    const play = () => {
+      cancelAnimationFrame(frame);
+      stopped = false;
+      reached = -1;
+      arriving = -1;
+      legLines.forEach((l) => l.travelled.setLatLngs([]));
+      draw();
+      traveller.setLatLng(legLines[0].path[0]).addTo(map);
+      // Pace by distance, but keep every leg readable and the whole trip short.
+      const raw = legLines.map((l) => Math.min(2200, Math.max(700, l.metres / 6)));
+      const scale = Math.min(1, 6500 / raw.reduce((a, b) => a + b, 0));
+      const durations = raw.map((d) => d * scale);
+      const PAUSE = 380; // a beat at each stop
+      let leg = 0;
+      let legStart = performance.now() + 250;
+
+      const tick = (now) => {
+        if (stopped) return;
+        const t = Math.max(0, Math.min(1, (now - legStart) / durations[leg]));
+        const { at, done } = along(legLines[leg].path, easeInOut(t));
+        legLines[leg].travelled.setLatLngs(done);
+        traveller.setLatLng(at);
+        if (t >= 1) {
+          reached = leg;
+          arriving = leg;
+          draw();
+          reachedRef.current?.(leg);
+          leg += 1;
+          if (leg >= legLines.length) {
+            setTimeout(() => { if (!stopped) { traveller.remove(); arriving = -1; draw(); } }, 700);
+            return;
+          }
+          legStart = now + PAUSE;
+        }
+        frame = requestAnimationFrame(tick);
+      };
+      frame = requestAnimationFrame(tick);
+    };
+
+    let seen = null;
+    if (animate) {
+      L.Control.Replay = L.Control.extend({
+        onAdd() {
+          const btn = L.DomUtil.create('button', 'map-replay');
+          btn.type = 'button';
+          btn.textContent = 'Replay route';
+          L.DomEvent.disableClickPropagation(btn);
+          L.DomEvent.on(btn, 'click', play);
+          return btn;
+        },
+      });
+      new L.Control.Replay({ position: 'bottomleft' }).addTo(map);
+      // Start once the map is on screen, so nobody misses it below the fold.
+      seen = new IntersectionObserver((entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          seen.disconnect();
+          play();
+        }
+      }, { threshold: 0.4 });
+      seen.observe(el);
+    } else {
+      finish();
+    }
+
     return () => {
+      stopped = true;
+      cancelAnimationFrame(frame);
+      seen?.disconnect();
       map.off();
       map.remove();
     };

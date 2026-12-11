@@ -88,6 +88,13 @@ export default function ItineraryViewer({
   const [bookStop, setBookStop] = useState(null);
   const [savedKey, setSavedKey] = useState('');
   const [justSaved, setJustSaved] = useState(false);
+  // The stop the map's traveller just reached; its card lights up for a moment.
+  const [reachedStop, setReachedStop] = useState(-1);
+  useEffect(() => {
+    if (reachedStop < 0) return undefined;
+    const id = setTimeout(() => setReachedStop(-1), 1400);
+    return () => clearTimeout(id);
+  }, [reachedStop]);
 
   const activePlan = plans?.[selectedPlanIndex] || plans?.[0];
   const shownTotal = useCountUp(activePlan?.total_cost || 0);
@@ -212,7 +219,7 @@ export default function ItineraryViewer({
                   {stops.length} stops · {activePlan.total_travel_min} min driving
                 </p>
               </div>
-              <RouteMap key={`${selectedPlanIndex}-${rainModeActive}`} stops={stops} routes={rainModeActive ? null : liveRoutes} />
+              <RouteMap key={`${selectedPlanIndex}-${rainModeActive}`} stops={stops} routes={rainModeActive ? null : liveRoutes} onStopReached={setReachedStop} />
               {!liveRoutes && !rainModeActive && (
                 <p className="mt-2 text-xs text-ink-3">Loading road directions…</p>
               )}
@@ -243,8 +250,8 @@ export default function ItineraryViewer({
             {stops.map((stop, stopIdx) => {
               const Icon = SLOT_ICONS[stop.slot] || MapPin;
               return (
-                <li key={`${stop.slot}-${stop.venue.id}`} className="reveal dp-card lift relative p-4 md:p-5">
-                  <span className="absolute -left-[20px] top-6 h-[11px] w-[11px] rounded-full border-2 border-cream bg-accent-soft md:-left-[24px]" aria-hidden="true" />
+                <li key={`${stop.slot}-${stop.venue.id}`} className={`reveal dp-card lift relative p-4 md:p-5 ${reachedStop === stopIdx ? 'is-reached' : ''}`}>
+                  <span className={`timeline-dot absolute -left-[20px] top-6 h-[11px] w-[11px] rounded-full border-2 border-cream bg-accent-soft md:-left-[24px] ${reachedStop === stopIdx ? 'is-reached' : ''}`} aria-hidden="true" />
                   <StopPhoto venue={stop.venue} />
                   <div className="flex gap-4">
                     <div className="w-14 shrink-0 md:w-16">
