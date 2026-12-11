@@ -1,10 +1,43 @@
-# DatePilot / DateOptimizer
+# DatePilot
 
-**Live demo:** [datepilot-drab.vercel.app](https://datepilot-drab.vercel.app) (frontend and API both on Vercel; API at [datepilot-api.vercel.app](https://datepilot-api.vercel.app/docs))
+**Plan a date you'll both enjoy.**
 
-DatePilot plans a date you'll both enjoy. Each partner answers privately, the app keeps only what you share, and it builds a real, constraint-checked day for two. Partner A chooses a supported city and starting locality; each partner then submits preferences privately, and the application reveals only their overlap. An open-weight model extracts taste and writes explanations, while deterministic Python enforces city boundaries, budget, opening hours, dietary rules, travel limits, and the requested time window.
+**Live:** [datepilot-drab.vercel.app](https://datepilot-drab.vercel.app) · API: [datepilot-api.vercel.app/docs](https://datepilot-api.vercel.app/docs)
 
-The India-branded launch dataset currently supports Chennai, Coimbatore, and Madurai. Every venue is tagged by city so plans, backups, swaps, and rain alternatives cannot cross city boundaries. More Indian cities can be added by extending the locality map and curated venue data.
+Each partner says what they like, privately. DatePilot keeps only what you share and builds a
+real day out around it: within your budget, at places that are open when you arrive, with
+short drives between stops. Plain Python checks every rule; no AI guesses at prices or hours.
+
+Now planning in **Chennai, Coimbatore and Madurai**.
+
+## How it works
+
+1. **Answer privately.** Each of you answers a few questions on your own phone. Neither of you
+   sees the other's answers.
+2. **Keep what you share.** DatePilot finds the overlap: the food, feel and activities you both
+   like.
+3. **Get three plans.** A planner builds three days that pass every check: budget, opening
+   hours, dietary needs, drive time and your time window. Each stop has a backup, and a rain
+   plan swaps outdoor stops for indoor ones.
+
+In a hurry? Plan on your own: pick a city, a budget and a feel, and get a plan in seconds.
+
+## Features
+
+- Three plans per date, with a route map, navigation and "add to calendar"
+- Swap any stop; the plan re-checks itself
+- Rain plan, live weather and road routes (free public services, no API keys)
+- Book a table on District, Swiggy Dineout or Google Maps
+- "Our dates": save plans and rate them afterwards, kept on your phone only
+- Installs to your home screen and opens offline (PWA)
+- Hand-checked venues, plus real places from OpenStreetMap marked as unchecked
+
+## Tech
+
+- **Frontend:** React 19, Vite, Tailwind CSS, Leaflet
+- **Backend:** FastAPI, SQLModel (SQLite), a deterministic beam-search planner in `backend/app/services/planner.py`
+- **Optional text model:** off by default (`TEXT_MODEL=none`). Set it to `ollama` or `cloud` for warmer wording; planning never depends on it.
+- **Hosting:** Vercel (frontend and API)
 
 ## Keyless live data
 
@@ -36,8 +69,8 @@ planner uses these as extra options, with care:
   venues, and never get a made-up rating.
 - Veg-friendly only when OpenStreetMap says so.
 
-The Render build runs the import on every deploy (`--soft`, so a slow Overpass server never
-breaks the build). Set `OSM_VENUES=off` to plan from the hand-checked list only.
+Run it before you deploy and commit the file, or let the Render build run it on every deploy
+(`--soft`, so a slow Overpass server never breaks the build). Set `OSM_VENUES=off` to plan from the hand-checked list only.
 
 ## Booking, saved dates and the app
 
@@ -78,14 +111,26 @@ Set-Location frontend
 npm run build
 ```
 
-## Deploy on Render
+## Deploy on Vercel
 
-The root `render.yaml` creates a FastAPI web service and a Vite static site in Render's Singapore region. The backend starts with `TEXT_MODEL=none`, so it uses the built-in templates and needs no model. To use a hosted Gemma-compatible endpoint, fill in `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `LLM_MODEL` during Blueprint creation and change `TEXT_MODEL` to `cloud`.
+DatePilot runs as two Vercel projects from this one repo. Every push to `main` redeploys both.
 
-The "See partner's side" shortcut, which shows Partner B's private answers on Partner A's device, is hidden by default. Set `VITE_DEMO_MODE=true` on the static site to turn it on for a one-device demo.
+| Project | Root directory | Framework | Environment variables |
+|---|---|---|---|
+| `datepilot-api` | `backend` | FastAPI | `TEXT_MODEL=none` |
+| `datepilot` | `frontend` | Vite | `VITE_API_URL=https://datepilot-api.vercel.app` |
 
-The free Render filesystem is ephemeral, so SQLite data can reset after a restart or redeploy. This is acceptable for the hackathon demo; attach a persistent disk and change `DB_PATH` for longer-lived use.
+- On Vercel the API keeps SQLite in `/tmp` (set automatically). That data isn't shared between
+  requests, so quick solo plans work but "plan together" invite links can lose their session.
+  Use a hosted database for those.
+- Set `CORS_ORIGINS` on the API to the frontend URL to accept calls from your site only.
+- The "See partner's side" shortcut, which shows Partner B's private answers on Partner A's
+  device, is hidden by default. Set `VITE_DEMO_MODE=true` on the frontend for a one-device demo.
 
+### Or on Render
+
+The root `render.yaml` creates both services on Render and imports OpenStreetMap venues on each
+deploy. The free Render disk resets on restart, so SQLite data can be lost.
 [Deploy the Blueprint on Render](https://dashboard.render.com/blueprint/new?repo=https://github.com/sudarsan2507-hue/DatePilot)
 
 ## Privacy
